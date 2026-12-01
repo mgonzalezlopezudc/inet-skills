@@ -5,84 +5,56 @@ description: Inspect local IEEE 802.11 and IEEE 802.15.4 standards. Use for exac
 
 # IEEE standards corpus
 
-Use [project-guidance-discovery.md](../../references/project-guidance-discovery.md) to read the active checkout's project entry point. Find its current guidance for evidence that supports standards requirements. This skill supplies corpus search, PDF fallback, and citation evidence.
+For INET standards evidence, follow the active checkout's route for deriving tests from a standard. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
-Use the tracked launcher `./bin/inet_process_standards` from the `inet-skills` repository root. Do not rely on a similarly named command from `PATH`. Locate the INET worktree from the current workspace or repository context. Do not assume a home-directory layout.
+Use the installed `inet_process_standards`. When working from the `inet-skills` source repository, the tracked `./bin/inet_process_standards` provides the same interface. `<standards-root>` holds the PDFs, such as the active checkout's `standards/` or a shared standards repository. `<corpus-output>` must be writable and ignored, typically `<inet-worktree>/standards/processed`.
 
-Resolve `<standards-root>` to the directory that contains the requested PDFs. This can be the checkout's `standards/` or a shared corpus repository identified by the workspace. Set `<corpus-output>` to a writable, ignored output directory, normally `<inet-worktree>/standards/processed`. The source directory may be read-only.
-
-Read the relevant family in [documents.md](references/documents.md) before the first query:
+Select the edition and document ID before querying. [Reviewed documents](references/documents.md)
 
 ```sh
-git -C <inet-worktree> rev-parse --show-toplevel
-./bin/inet_process_standards status \
+inet_process_standards status \
   --standards-dir <standards-root> --output <corpus-output>
 ```
 
-If status reports a missing, stale, partial, or incompatible corpus, rebuild it. Run the corpus linter before retrieval:
+`status` selects a source PDF with `--pdf`, while `lint` and retrieval select a document ID with `--document`. Check the reported corpus and document states even when `status` exits zero. If it reports `corpus=missing` or the requested document is missing from the index, build the corpus before querying. Rebuild stale, partial, or incompatible output too, and check lint diagnostics for extraction coverage. Keep generated output outside commits.
 
 ```sh
-./bin/inet_process_standards build \
+inet_process_standards build \
   --standards-dir <standards-root> --output <corpus-output>
-./bin/inet_process_standards lint \
+inet_process_standards lint \
   --standards-dir <standards-root> --output <corpus-output> --json
 ```
 
-Use exact structural navigation when the clause, table, or figure label is known. Base standards and amendments are separate documents; include `--document` whenever a label may occur in both:
+Use `get clause`, `get table`, or `get figure` for known labels. Include `--document` for labels shared across editions or amendments.
 
 ```sh
-./bin/inet_process_standards get clause 10.25.2 --document ieee80211-2024 \
-  --standards-dir <standards-root> --output <corpus-output> --json
-./bin/inet_process_standards get table 9-45 --document ieee80211-2024 \
-  --standards-dir <standards-root> --output <corpus-output> --json
-./bin/inet_process_standards get figure 10-17 --document ieee80211-2024 \
+inet_process_standards get clause 10.25.2 --document ieee80211-2024 \
   --standards-dir <standards-root> --output <corpus-output> --json
 ```
 
-Use `define` for an exact, case-insensitive term lookup. A term changed by an amendment is intentionally ambiguous without `--document`:
+Use `define` for an exact, case-insensitive term lookup. Select a document for terms changed by an amendment.
 
 ```sh
-./bin/inet_process_standards define "access point" --document ieee80211-2024 \
+inet_process_standards define "access point" --document ieee80211-2024 \
   --standards-dir <standards-root> --output <corpus-output> --json
 ```
 
-Use `refs` to inspect every extracted outgoing reference, including unresolved and ambiguous records. Use `referenced-by` for derived incoming edges; it contains only references that resolved to the requested canonical node:
+Use `refs` for outgoing references, including unresolved or ambiguous targets. `referenced-by` returns only references that resolved to the requested canonical node. Both commands have a result limit.
 
 ```sh
-./bin/inet_process_standards refs clause 10.25.2 --document ieee80211-2024 \
+inet_process_standards refs clause 10.25.2 --document ieee80211-2024 \
   --standards-dir <standards-root> --output <corpus-output> --json
-./bin/inet_process_standards referenced-by clause 10.25.3 --document ieee80211-2024 \
+inet_process_standards referenced-by clause 10.25.3 --document ieee80211-2024 \
   --standards-dir <standards-root> --output <corpus-output> --json
 ```
 
-When the label is unknown, search first. Retrieve the returned canonical node ID next. Use `--children`, `--ancestors`, or `--context <characters>` only when that extra evidence is needed:
+Use `search` to discover canonical node IDs accepted by `get`. Add `--children`, `--ancestors`, or `--context <characters>` to `get` when the surrounding structure matters.
 
 ```sh
-./bin/inet_process_standards search "<clause, table, field, or distinctive phrase>" \
+inet_process_standards search "<clause, table, field, or distinctive phrase>" \
   --standards-dir <standards-root> --output <corpus-output> --json
-./bin/inet_process_standards get <canonical-node-id> \
+inet_process_standards get <canonical-node-id> \
   --standards-dir <standards-root> --output <corpus-output> --json
 ```
 
-Search related terms when one node is insufficient. Confirm that every result belongs to the requested document and revision. Inspect ambiguity and lint findings. Do not silently choose a plausible occurrence. An unresolved cross-reference is a coverage gap. An ambiguous cross-reference does not identify a target.
-
-The generated corpus is `<corpus-output>/`. It is ignored build output: do not edit or commit it.
-
-Consult a source PDF under `<standards-root>/` only under one of these conditions:
-
-- The corpus cannot answer the question.
-- Visual structure or page verification matters.
-- Extraction appears wrong.
-- The user requests the original.
-
-Record the document revision, clause or annex, and page.
-
-Report these evidence fields:
-
-- Document ID and revision.
-- Clause, table, figure, or definition.
-- Normative or informative status.
-- Canonical node ID.
-- Physical PDF pages or source-span locator.
-- Relevant cross-references and their resolution status.
-- Whether PDF inspection was necessary.
+Consult the source PDF for extraction gaps, figures or layouts, ambiguous references, page verification, or a request for the original. Cite the edition and clause, table, figure, or definition with its physical PDF page or source-span locator. Identify whether the cited material is normative or informative and flag unresolved references that affect the claim. Include the canonical node ID for corpus-derived evidence.

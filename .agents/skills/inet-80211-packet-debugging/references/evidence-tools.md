@@ -1,10 +1,8 @@
 # IEEE 802.11 evidence tools
 
-Use the shared project-guidance discovery procedure to find the active observation and trace boundaries, then the generic capture, log, event-log, result, and LLDB skills. This reference contains only Wi-Fi-specific additions.
-
 ## Capture representation and limits
 
-Apply the `PcapRecorder` representation and computed checksum/FCS guidance in `doc/src/users-guide/ch-collecting-results.rst`, and use `inet-pcap-tshark-analysis` for concrete recorder commands. For native MAC analysis, select the installed IEEE 802.11 representation and keep observation points in separate files. Preserve computed-mode overrides with the reproduction because they can affect packet-processing behavior.
+Use `inet-pcap-tshark-analysis` for recorder setup and `doc/src/users-guide/ch-collecting-results.rst` for the installed Wi-Fi capture formats. With packet-level radios, a bad reception can appear in PCAPng with a CRC-error flag and a correct FCS value because the simulated corruption is metadata.
 
 Confirm whether the capture contains native 802.11, Ethernet-converted frames, radiotap-like metadata, bad frames, and transmit or receive observations. A MAC capture usually cannot prove:
 
@@ -34,7 +32,7 @@ tshark \
   -Y 'wlan' \
   -T fields \
   -E header=y \
-  -E separator=$'\t' \
+  -E separator=/t \
   -E occurrence=a \
   -e frame.number \
   -e frame.time_epoch \
@@ -61,7 +59,7 @@ Extract radiotap or other PHY metadata only when the encapsulation contains it. 
 
 ## Correlate evidence
 
-Use `frame.time_epoch` for simulation-time correlation. Build a compact timeline whose rows identify their source:
+Use `frame.time_epoch` to align these observations in simulation time.
 
 ```text
 t=... [PCAP]    DATA seq=... retry=0 transmitted by ...
@@ -71,11 +69,9 @@ t=... [EVENT]  ACK timeout schedules retry ...
 t=... [LLDB]   recovery state before counter update ...
 ```
 
-Distinguish direct fields, simulator decisions, TShark heuristics, source-code interpretation, and inference.
-
 ## Target source inspection
 
-Search the checked-out implementation rather than assuming module or policy names:
+Search the checked-out implementation for the active policies and frame types.
 
 ```sh
 rg -n 'Dcf|Edca|Hcf|Txop|Rts|Cts|Ack|BlockAck|RecoveryProcedure' \
@@ -91,4 +87,4 @@ rg -n 'Ieee80211.*Header|SequenceControl|BlockAck|Addba|QosControl|Duration' \
   src/inet
 ```
 
-Locate the code that decides whether RTS or an ACK is required, which retry counter and mode apply, whether aggregation or fragmentation occurs, whether reception is attempted/succeeds, and why a frame is dropped. NED parameter names alone do not prove runtime policy.
+Trace the selected policy from NED type or parameter to its runtime decision.

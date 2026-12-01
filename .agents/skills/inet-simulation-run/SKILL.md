@@ -5,24 +5,15 @@ description: Run INET simulations with the INET launcher (`inet`) and Cmdenv or 
 
 # Run INET simulations
 
-Use [project-guidance-discovery.md](../../references/project-guidance-discovery.md) to discover the active checkout's current reproduction and evidence guidance, and apply [command-execution.md](../../references/command-execution.md) when OMNeT++ tools reside outside a workspace-isolated sandbox or require `setenv` in the same command. This skill adds launcher, working-directory, and Cmdenv/Qtenv mechanics.
+Use the active checkout's simulation diagnosis guide and build mode. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
-Invoke the `inet` launcher directly from the intended working directory. Diagnose environment setup only after a concrete launcher failure.
+Run `inet` from the configuration's working directory. When setup is needed, initialize OMNeT++ and the intended INET worktree in the same shell. [Command execution](../../references/command-execution.md)
 
-Keep relative INI, result, NED, image, and library paths consistent with that working directory. Quote manually supplied semicolon-separated NED paths. Add project-specific NED roots and model libraries to the launcher defaults when required.
-
-Use Cmdenv for automated runs:
+Use Cmdenv for automated runs and Qtenv for interactive inspection. Put the launcher mode first, as in `inet --debug`. `inet -m debug` can send `debug` to OMNeT++ as an INI filename.
 
 ```sh
 inet --debug -u Cmdenv -f omnetpp.ini -c <config> -r <run>
+inet --debug -u Qtenv -f omnetpp.ini -c <config> -r <run>
 ```
 
-Use Qtenv only for interactive topology, animation, state inspection, or event stepping:
-
-```sh
-inet --debug -u Qtenv -f omnetpp.ini -c <config> -r <run> --debug-on-errors=true
-```
-
-Select the build mode required by the active project guidance. Record the mode and the project libraries that use it. If the active launcher supports `inet --debug --printcmd`, use it to inspect runner, NED/image path, or library resolution when necessary. `--debug-on-errors=true` creates a debugger trap; it does not launch a debugger. Use `inet-lldb-debugging` when source-level inspection is required.
-
-Use the dedicated configuration, log, capture, event-log, result, or LLDB skill for deeper diagnosis.
+Use `inet --debug --printcmd` with the run arguments to inspect the resolved executable, libraries, NED path, and exclusions. Supply custom NED roots and libraries when the scenario needs them. Quote a semicolon-separated NED path as one argument. Use `inet-lldb-debugging` when `--debug-on-errors=true` needs a debugger to catch the trap.

@@ -1,7 +1,5 @@
 # Management, forwarding, and feature gates
 
-Use the shared project-guidance discovery procedure to find the active component-ownership and amendment-gating guidance. This reference adds management/forwarding traces and concrete false-inference checks.
-
 ## Scanning and association
 
 Read the management-model description in `doc/src/users-guide/ch-80211.rst`, then resolve the instantiated management type before choosing which scanning, authentication, association, or roaming transitions to trace.
@@ -39,13 +37,12 @@ Apply power-save expectations only after confirming implementation. Track radio 
 
 ## Modern feature gate
 
-After passing the canonical feature gate for HT, VHT, HE, EHT, DMG/EDMG, S1G, OCB, or vehicular behavior, do not infer:
+After confirming the mode is implemented and active, check which protocol mechanisms the model represents.
 
-* Actual MIMO or beamforming from a spatial-stream count.
-* A-MPDU from generic aggregation.
-* OFDMA or multi-user signaling from independent ordinary frames.
-* EHT multi-link operation from several unrelated radios.
-* Directional training from an omnidirectional 60 GHz configuration.
-* Infrastructure association requirements for modes designed to operate differently.
+* Spatial-stream counts can model rates without beamforming or channel matrices.
+* OFDMA and multi-user behavior require resource and per-user signaling beyond concurrent ordinary frames.
+* EHT multi-link operation requires explicit link identity and coordination between radios.
+* A 60 GHz mode can use omnidirectional antennas without directional training.
+* OCB permits communication outside infrastructure association.
 
-Document the model abstraction when PHY signaling, resource units, per-user decisions, link identity, puncturing, channel matrices, or specialized management procedures are simplified or absent.
+Report which abstraction affects the observed mechanism.

@@ -1,7 +1,5 @@
 # MAC, retry, aggregation, and rate control
 
-Use the shared project-guidance discovery procedure to find the active exchange, sequence, QoS, ownership, and PHY-boundary guidance. This reference adds per-attempt reconstruction and failure diagnostics.
-
 ## Reconstruct one transmission attempt
 
 For the disputed MPDU, build this state sequence:
@@ -15,9 +13,9 @@ For the disputed MPDU, build this state sequence:
 7. Response reception or timeout.
 8. Retry counter, contention window, retransmission, or drop.
 
-A missing ACK does not prove DATA loss. Use recipient evidence to distinguish DATA loss from successful DATA reception followed by ACK loss. In the latter case, the retry normally preserves MPDU identity, sets Retry, and may be removed as a duplicate at the recipient while still being acknowledged.
+A retry after ACK loss normally preserves the MPDU identity, sets Retry, and may be acknowledged again while the recipient discards the duplicate.
 
-Distinguish short/long or other implementation-specific retry counters, RTS versus DATA failure, and per-frame versus per-recipient state. Query the installed results and source rather than assuming statistic or policy names.
+Check which retry counter changes on RTS versus DATA failure and whether its state belongs to a frame, a recipient, or an access category.
 
 ## RTS/CTS and hidden stations
 
@@ -48,7 +46,7 @@ Distinguish aggregation models:
 * A-MSDU combines subframes within one MPDU and typically shares its error outcome.
 * A-MPDU combines MPDUs in a PHY transmission and may require per-MPDU sequence, error, Block Ack, and retry handling.
 
-Confirm what the checked-out INET model represents: nested chunks, separate MPDUs, a wrapper transmission, independent MPDU decisions, or one aggregate-level decision. Do not infer A-MPDU support from generic aggregation support.
+Determine whether the checked-out model uses nested chunks, separate MPDUs, or a wrapper transmission, and whether it makes reception decisions per MPDU or per aggregate.
 
 Check destination/TID compatibility, size and duration limits, TXOP fit, padding/length calculation, tag preservation, deaggregation, and whether sequence numbers and retries correspond to the modeled unit.
 

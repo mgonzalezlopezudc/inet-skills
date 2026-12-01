@@ -1,8 +1,6 @@
 # IEEE 802.11 LLDB breakpoint targets
 
-Use `inet-lldb-debugging` for launch, inspection, stepping, watchpoints, and safety. Add breakpoints only after evidence identifies the suspicious transition.
-
-Target the checked-out implementation's equivalents of:
+Use `inet-lldb-debugging` to launch LLDB. Match breakpoints to the first disputed transition.
 
 * Queue insertion, QoS classification, and head-of-line selection.
 * Channel-access request/grant; backoff start, freeze, resume, and expiration.
@@ -13,11 +11,9 @@ Target the checked-out implementation's equivalents of:
 * PHY transmission construction, reception attempt, SNIR/error decision, and radio-state change.
 * Scan, authentication, association, roaming, and AP forwarding state changes.
 
-Search symbols first:
-
 ```sh
 rg -n 'startBackoff|channelAccess|updateNav|retry|drop|computeReception|isReceptionSuccessful|associate|authenticate|BlockAck|aggregate|fragment' \
   src/inet
 ```
 
-Prefer conditions based on stable packet identity, MAC address, sequence number, retry count, event number, simulation time, or module path. At the stop, record the exchange state before and after the decision, not just the selected branch.
+Condition repeated stops on TA/RA, TID, sequence/fragment, or the simulation event number. Compare exchange state before and after the decision.

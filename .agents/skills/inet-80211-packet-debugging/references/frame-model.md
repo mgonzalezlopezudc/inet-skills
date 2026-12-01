@@ -1,12 +1,10 @@
 # IEEE 802.11 frame interpretation
 
-Use the shared project-guidance discovery procedure to find the active frame-representation and sequence-ownership guidance. This reference adds capture interpretation and PHY/MAC failure-stage distinctions.
-
-Correctly identify the management, control, or data subtype before reasoning about the exchange. Management state depends on Beacon, Probe, Authentication, Association, Reassociation, Disassociation, Deauthentication, and Action frames; protection and acknowledgment use RTS, CTS, ACK, Block Ack Request, and Block Ack; QoS and null-data subtypes have different delivery and ACK semantics.
+Decode the subtype before applying delivery or ACK expectations. QoS and null-data frames can have different delivery and acknowledgment semantics.
 
 ## Address fields
 
-Do not assume Address 1 is the final destination. Interpret To DS and From DS first:
+Interpret Address 1 using the To DS and From DS bits.
 
 | To DS | From DS | Address 1 | Address 2 | Address 3 | Address 4 |
 | ---: | ---: | --- | --- | --- | --- |
@@ -19,7 +17,7 @@ Do not assume Address 1 is the final destination. Interpret To DS and From DS fi
 
 ## Retry and fragment identity
 
-Apply the active sequence-space ownership guidance for retry/fragment identity. Instantiate that identity in the capture with transmitter, receiver, applicable TID, sequence number, fragment number, and Retry bit. Capture frame numbers remain local observation indexes, not packet identities.
+Check sequence-space ownership in the installed model if TA, RA, TID, sequence, and fragment do not uniquely identify the exchange.
 
 ## Duration and carrier-sense evidence
 
@@ -27,7 +25,7 @@ Use the Duration/ID field to reconstruct the exchange reservation and NAV. Ident
 
 ## Distinguish failure stages
 
-Do not collapse these outcomes into "packet loss":
+Distinguish these receiver outcomes.
 
 * Signal not detected.
 * Preamble/synchronization failure.
@@ -35,5 +33,3 @@ Do not collapse these outcomes into "packet loss":
 * Bit error or FCS failure.
 * Successful PHY reception followed by MAC address or state filtering.
 * Duplicate removal, reordering, defragmentation, or deaggregation delay/drop.
-
-A frame absent from a recipient MAC capture does not prove that no RF energy reached the receiver.

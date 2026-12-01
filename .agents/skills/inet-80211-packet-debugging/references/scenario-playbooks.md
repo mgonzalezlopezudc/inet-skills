@@ -1,6 +1,6 @@
 # IEEE 802.11 scenario playbooks
 
-Use each playbook to choose the first distinctions to prove, not as a requirement to collect every possible datum.
+Start with the discriminating observation for the symptom.
 
 ## Management
 

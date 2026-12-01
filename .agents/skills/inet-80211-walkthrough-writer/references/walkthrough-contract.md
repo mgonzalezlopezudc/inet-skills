@@ -1,12 +1,6 @@
 # IEEE 802.11 walkthrough contract
 
-Project-level documentation and evidence obligations come from the active project guidance discovered through the shared procedure. This reference adds the analyzer-owned walkthrough format.
-
-## Goal
-
-Teach one feature and show what the current example proves.
-
-This contract applies only after the capability and placement gate in the owning `SKILL.md` passes. The analyzer's historical location does not override the active checkout's canonical distinction among examples, showcases, and tutorials.
+Teach one feature and show what the scenario demonstrates.
 
 ## Evidence vocabulary
 
@@ -14,8 +8,8 @@ This contract applies only after the capability and placement gate in the owning
 |---|---|
 | `PASS` | Direct relevant evidence satisfies the claim in the stated scope. |
 | `FAIL` | Direct evidence contradicts the claim or a required check failed. |
-| `INCONCLUSIVE` | Evidence exists, but a decisive control, field, or correlation is missing. |
-| `NOT RUN` | No retained evidence exists for the check. |
+| `INCONCLUSIVE` | The check ran, but retained evidence lacks a decisive control, field, or correlation. |
+| `NOT RUN` | No execution is documented for the check. |
 
 Call configuration an input, script output a derived measurement, decoded fields/results a direct observation, and unsupported causal explanation an inference.
 
@@ -24,7 +18,7 @@ Call configuration an input, script output a derived measurement, decoded fields
 - Prefix level-2 through level-6 headings with `[author]` or `[script]`.
 - `[script]` headings and all analysis tables, plots, and frame exchanges must be inside analysis-script generated blocks.
 - Authors preserve generated blocks and the script-owned results-session ledger. Authors update only the separate `[author]` session line.
-- Use `NOT RECORDED` only for legacy evidence and `NOT RUN` only when no evidence was executed.
+- Use `NOT RECORDED` for missing legacy session metadata.
 
 Place the ledger immediately below the title:
 
@@ -56,6 +50,4 @@ Keep the canonical headings used by the template, but keep sections short.
 - **Verdict:** Connect configuration, mechanism evidence, packet exchange, and outcome. Scope each `PASS`, `FAIL`, or `INCONCLUSIVE` claim.
 - **Limitations:** List only gaps that could change the verdict and the smallest useful next check.
 
-Generated analysis content is authoritative presentation output. Never hand-create an analysis table or plot, run a separate query to fill one in, or copy generated rows into authored prose. If scripts cannot generate a needed view, record the gap and improve the shared analysis machinery.
-
-Use repository-relative artifact links; do not publish absolute `/home` paths. Keep population claims scoped to the sampled runs and event-level causal claims within one results session.
+Use repository-relative artifact links. Keep population claims scoped to the sampled runs and event-level causal claims within one results session.

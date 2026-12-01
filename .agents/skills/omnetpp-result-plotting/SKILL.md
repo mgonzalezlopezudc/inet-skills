@@ -5,52 +5,34 @@ description: Create reproducible, non-interactive plots from OMNeT++ .sca and .v
 
 # Plot OMNeT++ results
 
-Use [project-guidance-discovery.md](../../references/project-guidance-discovery.md) to discover the active checkout's current result-analysis guidance for observational units, conditions, comparisons, derived metrics, uncertainty, and disclosures. This skill adds the native Python API and rendering mechanics.
+Use the active checkout's result analysis guide to select the observational unit, reduction, and comparison. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
-Load results with `from omnetpp.scave import results`. Do not manually parse `.sca`/`.vec` files. Do not substitute CSV loading. Run in the configured OMNeT++ environment.
+Load `.sca` and `.vec` files with `omnetpp.scave.results` in the configured OMNeT++ environment. Use the bundled inventory script to see recorded result types, names, units, and metadata columns.
 
-## Workflow
+```sh
+python <skill-dir>/scripts/inspect_results.py \
+  <run.sca> <run.vec> --filter '<result filter>'
+```
 
-1. Select exact input runs. Discover names, modules, units, and iteration variables with:
+```python
+from omnetpp.scave import results
 
-   ```sh
-   python .agents/skills/omnetpp-result-plotting/scripts/inspect_results.py \
-     <run.sca> <run.vec> [--filter '<result filter>']
-   ```
+results.set_inputs(input_files)
+frame = results.get_scalars(
+    filter_expression,
+    include_attrs=True,
+    include_runattrs=True,
+    include_itervars=True,
+)
+```
 
-2. Define the analysis inputs and operations:
-   - Result type and filter.
-   - Condition columns and independent repetition ID.
-   - Module aggregation and per-run reduction.
-   - Time window, warm-up, and units.
-   - Plot type.
-3. Query the native API with metadata:
-
-   ```python
-   results.set_inputs(input_files)
-   frame = results.get_scalars(
-       filter_expression,
-       include_attrs=True,
-       include_runattrs=True,
-       include_itervars=True,
-   )
-   ```
-
-   Use the method for the selected vector, statistic, or histogram type. Add configuration entries only when necessary. Bound large vector queries by time.
-4. Reject empty results, missing columns, incompatible units, unexpected duplicates, invalid vector arrays/timestamps, or missing conditions/repetitions.
-5. Define what one observation represents before the plot. Reduce the data to that observational unit under the selected analysis contract. Plot the reduced data. Keep extraction, transformation, and rendering separate in the saved script.
-
-For example, a hypothetical comparison measures each run's mean queue length. Each run supplies one observation after vector reduction. The plot compares those run means, rather than treating every vector sample as an independent run.
-
-Read [analysis-patterns.md](references/analysis-patterns.md) for implementations of confidence intervals, vector reduction, time weighting, ECDFs, counter rates, or large-vector handling after the canonical analysis contract is defined.
-
-Choose plot geometry under the active result-analysis guidance; keep only the native Python rendering implementation in this skill.
+Use `get_vectors`, `get_statistics`, or `get_histograms` for those items. `include_config_entries=True` adds configuration metadata when iteration variables or run attributes are insufficient. The API converts values to base units by default. To time-weight a state vector, retrieve the sample at or before the window start before clipping. [Analysis patterns](references/analysis-patterns.md)
 
 For a direct vector plot:
 
 ```sh
-python .agents/skills/omnetpp-result-plotting/scripts/plot_vector.py <run.vec> \
+python <skill-dir>/scripts/plot_vector.py <run.vec> \
   --filter '<filter>' --kind step --ylabel '<label [unit]>' --output <figure.png>
 ```
 
-Save deterministic scripts/figures and document inputs, filters, run set, window, aggregation, uncertainty, units, missing data, and downsampling.
+Save the analysis script and figure with the filters, selected runs, units, and window needed to reproduce the plot.

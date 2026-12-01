@@ -5,33 +5,14 @@ description: Analyze INET packet exchanges with PcapRecorder, Cmdenv, TShark, an
 
 # Analyze INET packet captures
 
-Use [project-guidance-discovery.md](../../references/project-guidance-discovery.md) to discover the active checkout's wire, observation, architecture, and evidence guidance. This skill adds recorder placement, TShark inspection, and multi-point correlation mechanics.
+Choose observation points using the active checkout's simulation diagnosis guide. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
-## Workflow
+`moduleNamePatterns` selects where `PcapRecorder` observes packets. `dumpProtocols` selects their recorded representation. Start with computed checksum/FCS modes for fields serialized into the capture. These modes affect packet processing, so keep them effective for both sides of any measured comparison or retain a separate original-mode reproduction.
 
-1. Resolve the real node/interface paths and whether `numPcapRecorders` is supported.
-2. Add narrow command-line recorder overrides. Prefer PCAPng and, for the first diagnostic run, computed checksum/FCS modes unless already effective.
-3. Encode config, run, node, interface, and recorder in filenames.
-4. Validate that each capture exists, is nonempty, and decodes:
+Use separate files for observation points. Check packet counts with `capinfos -c` and decode representative frames with `tshark -n -r <capture.pcapng> -c 10`. An empty PCAPng file can still have a header and nonzero size.
 
-   ```sh
-   tshark -n -r <capture.pcapng> -c 10
-   ```
-
-5. Use offline display filters with `-Y` and `-T fields` for exact timelines/headers.
-6. Record the observation points required by the canonical diagnosis guide in separate files.
-7. Correlate `frame.time_epoch` with Cmdenv simulation time through the identifiers selected by that guide.
-
-A recorder needs an observation point and a protocol representation. The node-relative pattern `moduleNamePatterns` selects where it observes packets. The parameter `dumpProtocols` selects the recorded representation. A successful simulation does not prove that the recorder captured packets.
-
-In a hypothetical example, a node contains `wlan[0]` and a recorder. The pattern `wlan[0]` selects that interface relative to the node. A change to `dumpProtocols` changes the representation, but the recorder still observes the selected interface.
-
-Computed checksum/FCS modes may change packet processing. Preserve those overrides. Compare with the baseline when that distinction matters. Preserve original captures before a filter or conversion changes them.
-
-Read as needed:
+## References
 
 - [capture-setup.md](references/capture-setup.md): recorder setup and capture-point selection.
 - [tshark-inspection.md](references/tshark-inspection.md): fields, timelines, TCP analysis, and correlation.
 - [comparison-diagnostics-reporting.md](references/comparison-diagnostics-reporting.md): multi-point comparison and empty/undecoded captures.
-
-Interpret observation points and classify conclusions under the canonical diagnosis guide; report TShark dissector heuristics explicitly.

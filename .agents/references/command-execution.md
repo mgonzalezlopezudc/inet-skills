@@ -1,36 +1,21 @@
-# Reliable command execution
+# INET command execution
 
-Apply these rules across builds, tests, Git operations, searches, and repository scripts to avoid repeated command failures.
+## Load the environment in the command that uses it
 
-## Stateless shells and OMNeT++ environment
+If the shell starts fresh for each call and the required tool is absent, load the checkout's setup in the same call. For a worktree without the local `.envrc`, obtain `OMNETPP_ROOT` from the known working checkout's setup. Run the following from the target INET root.
 
-Each command invocation runs in a fresh shell session; exported variables and `source` calls do not persist across separate commands.
+```bash
+source "$OMNETPP_ROOT/setenv" && source ./setenv
+```
 
-- When OMNeT++ or `opp_repl` tools (`opp_featuretool`, `opp_makemake`, `opp_msgtool`, `opp_run`, `opp_run_dbg`, `opp_test`, `opp_scavetool`, `opp_repl`, `opp_run_*_tests`, `opp_update_*_test_results`) are not already on `PATH` inside the command environment, load the checkout's `.envrc` or run `source "$OMNETPP_ROOT/setenv" && source setenv` in the **same** command from the INET root.
-- If `OMNETPP_ROOT` is unset, read `.envrc` or the checkout's installation/build documentation instead of probing guessed paths.
-- Check tool availability once with `command -v <tool>`.
-- A linked worktree may lack a local, untracked `.envrc`. Read the known working checkout's setup to locate the OMNeT++ installation, then source that installation's `setenv` and the target worktree's `setenv`. Check that `INET_ROOT` points to the target before building or running tests.
+Check that `INET_ROOT` and the selected executables resolve to the intended checkout and toolchain. The OMNeT++ virtual environment may have `opp_repl` while lacking `yaml` or `jsonschema`. Probe the required imports using the interpreter that will run the command. Use a verified interpreter explicitly for Python scripts. For a checkout gate that starts `python3` through PATH, `PATH="/usr/bin:$PATH"` can select system Python for that gate when its imports pass. Keep the simulation runner in its matching environment.
 
-## Python tools and checkout gates
+## Diagnose access failures
 
-An activated OMNeT++ virtual environment may supply `opp_repl` while lacking PyYAML or other dependencies of the repository scripts. Check the actual interpreter with `command -v python3` and probe the required imports. For example, `python3 -c 'import yaml, jsonschema'` checks the skill-suite tools' dependencies. Use a verified interpreter explicitly for a Python script. For a shell wrapper that invokes `python3` through `PATH`, scope the interpreter choice to that command. For example, after verifying `/usr/bin/python3 -c 'import yaml'`, prefix the discovered PR gate command with `PATH="/usr/bin:$PATH"`. Keep the OMNeT++ environment for simulation and test commands.
+An unreadable external Git directory can make a linked checkout report `fatal: not a git repository`. The worktree's `.git` file identifies that directory. A read-only Git directory can allow `git status` while blocking an index or ref write. Check the resolved tool, Git directory, or `statistics`/`media`/`standards` path that the command actually needs. For confirmed access restrictions, use an accessible checkout or artifact, or the execution host's approval mechanism when the action is authorized and needs broader access.
 
-When an installed Python API rejects an import, keyword or result field, inspect the active installation with `python3 -c 'import opp_repl; print(opp_repl.__file__)'` and `inspect.signature` or the local source. If command help crashes, find the installed parser or a working invocation in the checkout's tests or workflows. Recheck after a runner revision change.
+Create a clean verification worktree on its destination filesystem with `git worktree add --detach "$destination" "$ref"`. Moving an existing worktree across mounts can fail with `Invalid cross-device link`. If a runner needs baselines at a specific relative path, a free path can link to an existing pinned worktree. Verify the resolved checkout and SHA with `git -C "$baseline_path" rev-parse --show-toplevel HEAD`. Isolate writable chart outputs because the chart runner can export beside the reference images.
 
-## Workspace-isolated sandboxes and external paths
+## Check the active CLI
 
-In workspace-isolated sandboxes, external toolchains and repository metadata outside the workspace root are hidden unless explicitly mounted:
-
-- **OMNeT++ and `opp_repl` toolchains**: `OMNETPP_ROOT` and its Python `.venv` typically reside outside the INET workspace. Check once whether `opp_featuretool` or the required `opp_run_*_tests` executable is accessible inside the sandbox. If that single check fails with `command not found` or `No such file or directory` because `OMNETPP_ROOT` is outside the sandbox, do **not** keep trying `make` (which calls `opp_featuretool` and `opp_makemake`), `opp_*`, or `inet` inside the sandbox first — run those toolchain commands directly with sandbox bypass (`BypassSandbox: true` where supported). Keep file searches and workspace-local commands sandboxed.
-- **Git worktrees and mutating Git commands**: When `.git` is a regular file (`gitdir: ...`) pointing to a main repository `.git/worktrees/...` directory outside the worktree workspace, `git` commands fail inside a workspace-isolated sandbox with `fatal: not a git repository: ...`, and scripts that invoke `git` (such as commit or series checks) also fail. Similarly, when `.git/` is mounted read-only in a sandbox, mutating `git` commands (`git add`, `git commit`, `git checkout`, `git rebase`) fail with `Read-only file system`. Check once with `test -f .git` or one `git status`. Once confirmed, run subsequent `git` commands (or mutating `git` operations) and git-dependent repository scripts directly outside the sandbox (`BypassSandbox: true` where supported).
-- **External sibling repositories**: When `statistics`, `media`, or `standards` paths resolve outside the workspace and fail inside the sandbox, run commands that read or update those paths outside the sandbox rather than retrying in the sandbox.
-
-## Worktrees and filesystems
-
-`git worktree move` can fail with `Invalid cross-device link` across mounts. If a runner expects a pinned `statistics` or `media` checkout at a relative path and that path is free, a symlink to the existing pinned worktree can provide it. Check the resolved path and SHA with `git -C <path> rev-parse --show-toplevel HEAD`. Keep writable comparison outputs isolated, including chart exports next to the baseline images.
-
-## Repository script flags
-
-- Before running a checkout's helper or enforcement script with arguments, read the usage in its script header or project guide. Use `--help` if implemented. For example, the source-seal checker accepts `--base "$base" --head "$head"` for the committed range or `--diff` for local changes. Run them separately when both checks apply.
-- When reading across worktrees or revisions, find the current path with `rg --files` or `git ls-tree -r --name-only "$ref"` before opening it. A remembered path may have moved or may be local to a different worktree.
-- For parallel builds, prefer `-j$(nproc)` so the job count adapts to the active host.
+Use the checkout's usage or installed parser for checkout scripts and runner interfaces. For example, the source-seal checker uses `--base "$base" --head "$head"` for a committed range and `--diff` for local edits. Run separate checks if both scopes apply. When a Python wrapper and its CLI expose different options, inspect the installed module path and `inspect.signature` for the targeted function.

@@ -6,8 +6,6 @@
 * Analyze TCP exchanges
 * Diagnose missing fields
 
-Use the shared project-guidance discovery procedure to find the active evidence and correlation guidance. This reference adds TShark commands, fields, and dissector-specific interpretation.
-
 ## Validate and scope the capture
 
 Inspect the file before drawing conclusions:
@@ -18,13 +16,11 @@ tshark -n -r "$PCAP" -c 20
 tshark -n -q -r "$PCAP" -z io,phs
 ```
 
-Use `-Y` for offline display filters. Quote filters and preserve the original capture. Use `-V -x` only for a few selected frames because full decoding is large:
+Use `-Y` for offline display filters and `-V -x` for selected full decodes. When combined with `-Y`, `-c` caps input packets read, including packets filtered out. [TShark manual](https://www.wireshark.org/docs/man-pages/tshark.html)
 
 ```sh
 tshark -n -r "$PCAP" -Y 'frame.number == 12' -V -x
 ```
-
-Interpret a zero-match filter under the canonical observation-boundary rule.
 
 ## Export a packet timeline
 
@@ -64,7 +60,7 @@ Remove irrelevant fields and add protocol-specific sequence, flag, or identifier
 
 INET records simulation time as the packet timestamp. Correlate `frame.time_epoch` with `%t` in Cmdenv logs. `frame.time_relative` is relative to the capture and is unsuitable for direct simulation-time correlation.
 
-Apply the canonical cross-source correlation rule. Within captures, match packets using addresses, protocol fields, sequence identifiers, payload length or identity, and timestamp rather than the capture-local `frame.number`. For TCP, prefer `tcp.seq_raw` or explicitly disable relative sequence numbering because `tcp.seq` may be capture-local.
+For TCP sequences across captures, use `tcp.seq_raw` and `tcp.ack_raw` or explicitly disable relative sequence numbers. `tcp.stream` is also capture-local.
 
 When the exact timestamp formatting differs, search a small surrounding interval in the Cmdenv log; the decision that caused a transmission may precede the captured packet.
 
@@ -78,7 +74,7 @@ tshark -n -r "$PCAP" -Y 'tcp' -T fields -e tcp.stream
 tshark -n -r "$PCAP" -Y "tcp.stream == $STREAM"
 ```
 
-For retransmission diagnosis, export `frame.time_epoch`, endpoints, `tcp.seq`, `tcp.ack`, `tcp.len`, flags, and the relevant `tcp.analysis.*` fields. Report these fields as TShark heuristics and combine evidence sources as required by the canonical guide.
+For retransmission diagnosis, export timestamps, endpoints, raw sequence/ACK numbers, `tcp.len`, flags, and the relevant `tcp.analysis.*` fields. Attribute `tcp.analysis.*` to the dissector's heuristics.
 
 Use stream following only when payload reconstruction matters:
 

@@ -5,17 +5,18 @@ description: Analyze OMNeT++ scalar and vector results with opp_scavetool (expor
 
 # Analyze OMNeT++ results
 
-Use [project-guidance-discovery.md](../../references/project-guidance-discovery.md) to discover the active checkout's current comparison, measurement, reporting, and diagnosis guidance. This skill adds `opp_scavetool` discovery and export mechanics.
+Use the active checkout's result analysis guide for comparisons and its simulation diagnosis guide for causal claims. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
-Select `.sca`/`.vec` inputs by run metadata. Verify that the selected inputs exist. Do not assume every file in a directory belongs to the requested run.
+Select `.sca` and `.vec` inputs by run metadata. Check the filter against the recorded run, module, item name, type, and units before export.
 
 ```sh
-opp_scavetool query -l -f '<filter>' <inputs>
+opp_scavetool query -l -T s \
+  -f 'module =~ "**.host[0].app[0]" AND name =~ "packetsReceived:count"' input.sca
 opp_scavetool export -f '<filter>' -F CSV-R -o <output.csv> <inputs>
 ```
 
-Use `-F CSV-R` for raw tabular data or `-F CSV-S` for a scalar summary. The format `-F CSV` is invalid. Quote filters. Do not overwrite an analysis export unless the user requests it.
+Use `query -l` for item filters on `module` and `name`. `query -r` selects runs and rejects item fields. Use `-T s` for scalars or `-T v` for vectors, and write filters with infix operators such as `=~` and `AND`. The filter language has no `type(vector)` function.
 
-Before export, check the selected run IDs, module/result names, types, units, and run attributes. Record match counts and the requested vector interval. Report empty or ambiguous selections. Do not silently broaden the filter. An absent recording is not a measured zero. Extraction-only agents return these facts. The assigned analyst owns aggregation and causal interpretation.
+Use `-F CSV-R` for result records with metadata rows or `-F CSV-S` for spreadsheet-oriented output, including vectors. `-F CSV` is invalid.
 
-Distinguish scalars, vectors, statistics, and histograms. Use timestamps with captures, logs, or event logs when the canonical diagnosis guide requires causal correlation; aggregates alone may hide the transition.
+Record match counts and the vector interval. Treat an absent recording as missing data. Correlate vector timestamps with logs or captures when an aggregate leaves the causal transition unresolved.

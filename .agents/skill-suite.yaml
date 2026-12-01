@@ -224,7 +224,7 @@ skills:
   inet-branch-rebase:
     metadata:
       display_name: INET Branch Rebase
-      short_description: Rebase INET branches through safe checkpoints
+      short_description: Verify staged INET rebases across upstream checkpoints
       default_prompt: Use $inet-branch-rebase to carry this tested INET topic branch across the approved upstream checkpoints.
     dependencies:
       - inet-architectural-requirements
@@ -239,7 +239,7 @@ skills:
   inet-branch-rebase-simple:
     metadata:
       display_name: INET Simple Branch Rebase
-      short_description: Quickly verify a one-shot INET branch rebase
+      short_description: Verify a one-shot INET branch rebase
       default_prompt: Use $inet-branch-rebase-simple to replay this tested, linear INET topic once onto pinned upstream. Verify every resulting commit.
     dependencies: [inet-opp-repl, inet-pull-request-authoring]
     routes_to: [inet-branch-rebase]
@@ -273,8 +273,8 @@ skills:
   inet-code-authoring:
     metadata:
       display_name: INET Code Authoring
-      short_description: Prevent defects in INET changes
-      default_prompt: Use $inet-code-authoring to define the contract for this INET change. Implement the validated contract. Check the result against that contract.
+      short_description: Implement and verify INET code changes
+      default_prompt: Use $inet-code-authoring to establish the behavior and its owner, implement the change, and run focused verification.
     dependencies: [inet-code-review]
     required_tools: [git, rg]
     checkout_requirements:
@@ -468,7 +468,7 @@ skills:
     metadata:
       display_name: INET Unit Tests
       short_description: Run focused INET unit and module tests
-      default_prompt: Use $inet-unit-tests to build the required debug artifacts. Run the focused INET unit or module tests for this change.
+      default_prompt: Use $inet-unit-tests to build matching artifacts and run the focused INET unit or module tests for this change.
     dependencies: [inet-build-debug-modes]
     required_tools: [opp_run_module_tests, opp_run_unit_tests, make]
     checkout_requirements:

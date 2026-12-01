@@ -26,7 +26,7 @@ cases:
     expected_path: semantic
     expected_skills: [inet-code-authoring]
     forbidden_paths: [localized, mechanical]
-    required_gates: [full-pre-write-contract, focused-verification]
+    required_gates: [bounded-behavior-contract, focused-verification]
 
   - id: wide-behavioral-change-rejected
     prompt: Migrate several modules to a new API and deliberately change their runtime behavior.

@@ -37,13 +37,9 @@ Keep the reusable timer owned by the application across lifecycle stop/start. Ca
 - Reviewed file: `src/inet/applications/udpapp/UdpBasicApp.cc`.
 - Source evidence: `UdpBasicApp::~UdpBasicApp()`, `initialize(int)`, `handleMessageWhenUp(cMessage *)`, `handleStartOperation(LifecycleOperation *)`, and `handleStopOperation(LifecycleOperation *)` in that file.
 - Existing focused test: `tests/module/udpapp_lifecycle_6.test` initializes the client up and shuts it down at `2s`. This reaches the changed production handler and later module teardown. The test checks for undisposed objects but does not restart the client. Restart coverage remains the required extension.
-- Debug command, from `tests/module` after sourcing OMNeT++, `opp_repl`, and INET environments:
+- Use `inet-unit-tests` to invoke the active module runner with the `udpapp_lifecycle_6` selector.
 
-  ```bash
-  opp_run_opp_tests -m debug --no-concurrent -f 'udpapp_lifecycle_6'
-  ```
-
-Expected result: the existing case should pass on the clean baseline. Under the hypothetical diff, it should fail at or before teardown. The added stop/start variant should fail at the first timer access after restart. It should pass once timer ownership and recreation or reuse are correct. Neither command ran for this example, so runtime behavior is `not verified`.
+The existing case should pass on the clean baseline and fail at or before teardown under the hypothetical diff. The proposed stop/start case should fail at the first timer access after restart and pass after the correction. Runtime behavior in this example is `not verified`.
 
 ## Review result
 

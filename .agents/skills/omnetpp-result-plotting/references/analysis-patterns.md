@@ -1,10 +1,8 @@
 # Analysis patterns
 
-Use the shared project-guidance discovery procedure to find the active result-analysis guidance before choosing a pattern. Load only the sections needed to implement the selected derived metric or parameter-study plot.
-
 ## Confidence intervals across runs
 
-Pass the per-run table and full condition key defined by the canonical guide as `per_run` and `condition_columns`.
+Reduce to one row per condition and independent run before computing a t interval. When the run identifier is `runID`, check that constraint on the source of the summary.
 
 ```python
 import numpy as np
@@ -15,6 +13,8 @@ def summarize_ci95(
     per_run: pd.DataFrame,
     condition_columns: list[str],
 ) -> pd.DataFrame:
+    if per_run.duplicated([*condition_columns, "runID"]).any():
+        raise ValueError("More than one value per condition and run")
     summary = (
         per_run.groupby(condition_columns, dropna=False)["value"]
         .agg(mean="mean", std="std", count="count")
@@ -29,21 +29,11 @@ def summarize_ci95(
     return summary
 ```
 
-Check independent run counts separately:
-
-```python
-counts = (
-    per_run.groupby(condition_columns, dropna=False)["runID"]
-    .nunique()
-    .reset_index(name="run_count")
-)
-```
-
-Do not replace the undefined confidence interval for a single run with zero.
+The interval is undefined for a single measured run.
 
 ## Reduce vectors per run
 
-For a metric whose canonical analysis definition calls for an arithmetic per-run reduction after a warm-up, use:
+`get_vectors` supplies paired `vectime` and `vecvalue` arrays. For an event-weighted reduction after warm-up, use a mask on `vectime` to select the corresponding values.
 
 ```python
 records = []
@@ -63,7 +53,7 @@ Perform any module aggregation selected by the canonical analysis definition bef
 
 ## Time-weighted mean
 
-Use for a piecewise-constant signal whose recorded value remains in effect until its next change:
+For a piecewise-constant signal, load the state sample at or before `start` and the changes through the window. Keep timestamps in recorded order. `searchsorted(..., side="right")` takes the last recorded state if several changes share a timestamp.
 
 ```python
 def time_weighted_mean(times, values, start, end):
@@ -71,6 +61,8 @@ def time_weighted_mean(times, values, start, end):
     values = np.asarray(values, dtype=float)
     if len(times) != len(values) or end <= start:
         raise ValueError("Invalid vector or interval")
+    if np.any(np.diff(times) < 0):
+        raise ValueError("Vector times are out of order")
 
     boundaries = np.concatenate(
         ([start], times[(times > start) & (times < end)], [end])
@@ -84,22 +76,9 @@ def time_weighted_mean(times, values, start, end):
     return float(np.average(values[indices], weights=durations))
 ```
 
-The vector must define a value at `start`; do not silently extrapolate backward.
-
 ## ECDF and pooled samples
 
-```python
-def ecdf(values):
-    x = np.sort(np.asarray(values, dtype=float))
-    if x.size == 0:
-        raise ValueError("Cannot compute an ECDF of empty data")
-    return x, np.arange(1, x.size + 1) / x.size
-
-x, probability = ecdf(values)
-axis.step(x, probability, where="post")
-```
-
-Apply the canonical disclosure rule when selecting one-run, pooled, or balanced samples. This ECDF function operates on exactly the values passed to it.
+State whether the ECDF weights each event or each run equally. Pooling raw samples gives longer or busier runs more influence.
 
 ## Rate from a cumulative counter
 
@@ -115,7 +94,7 @@ Choose `scale` from the recorded counter unit, for example `8` for bytes to bits
 
 ## Large vectors
 
-Restrict loading when possible:
+Use the native API's time bounds when the analysis does not need the sample before the window.
 
 ```python
 vectors = results.get_vectors(
@@ -126,12 +105,4 @@ vectors = results.get_vectors(
 )
 ```
 
-For display-only downsampling, select deterministic indices and compute statistics from the unreduced arrays:
-
-```python
-indices = np.linspace(0, len(times) - 1, max_points, dtype=int)
-display_times = times[indices]
-display_values = values[indices]
-```
-
-Uniform sampling is unsuitable for step plots when it would discard state transitions; narrow the time window or use a transition-preserving reduction instead.
+Downsample after computing statistics. Preserve state transitions for step plots or narrow the displayed window.

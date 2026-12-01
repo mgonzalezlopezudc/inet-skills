@@ -5,20 +5,15 @@ description: Run scoped opp_repl verification for INET workflows. Use for interf
 
 # INET opp_repl verification
 
-Use this skill for the shared `opp_repl` procedures in history and comparison workflows. The workflow that requests verification owns the behavior claim, controls, approval gates, and correctness interpretation.
-
-Use [project-guidance-discovery.md](../../references/project-guidance-discovery.md) to discover the active checkout's test category and directly related scope. Read [workflow-contract.md](references/workflow-contract.md) before the first invocation in a workflow.
-
-For repeated history verification, read [incremental-builds.md](../../references/incremental-builds.md) before the first build. Retain compatible artifacts in reusable worktrees. Build incrementally. Fresh evidence at each stage does not require a clean rebuild.
+Use the checkout's gate guidance for category and scope. For coverage-map selection and matched controls, use the [workflow contract](references/workflow-contract.md). For repeated history verification, use the [incremental build recipe](../../references/incremental-builds.md). See [project guidance discovery](../../references/project-guidance-discovery.md).
 
 ## Capability and command discovery
 
-1. Verify `command -v opp_repl` in the active environment (see [command-execution.md](../../references/command-execution.md) for stateless `setenv` loading and external `OMNETPP_ROOT` sandbox handling). Record the resolved executable.
-2. Inspect the installed command/API help and the loaded `.opp` entrypoints. Check project descriptions supplied with `--load @opp` when no local entrypoint exists. Do not assume interfaces or stores from another version.
-3. Resolve the active simulation project and build mode from the active project guidance. Record the selected mode.
-4. If an executable, required option, entrypoint, required dependency store, or selected data is absent, report `NOT_RUN` through the adapter. Supply `--not-run-reason '<missing capability>'`. Do not substitute an unscoped run.
+Run the selected command from the INET root with `--load . -p inet` to use its `inet.opp`. If that file is absent, use `--load @opp -p inet` with `INET_ROOT` pointing at the intended checkout. See [command execution](../../references/command-execution.md) for loading the environment.
 
-If loading `inet.opp` rejects a test aspect such as `sim_time_limits`, or a selector used in CI is missing locally, inspect the runner revision selected by the active checkout's workflow. Load a compatible runner in an isolated environment and check both the executable on `PATH` and the module from `python3 -c 'import opp_repl; print(opp_repl.__file__)'`. Keep the project recipe intact.
+If the checkout uses a newer aspect such as `sim_time_limits` or a CI selector missing locally, use the `opp_repl` revision selected by the checkout's workflow. Source OMNeT++ and INET first, then activate the compatible runner environment. If running from a Python source checkout, select its entry point on `PATH` and put its module directory first on `PYTHONPATH`. Verify the specific command with `command -v` and the module with `python3 -c 'import opp_repl; print(opp_repl.__file__)'`. An `unknown aspect(s) ['sim_time_limits']` error identifies the incompatible runner before tests execute. Keep the project recipe intact.
+
+If the required runner, selection data, or options remain unavailable, report `NOT_RUN` with the missing capability. For the adapter, supply `--not-run-reason '<missing capability>'`.
 
 ## Dependency mapping and scope
 
@@ -28,32 +23,12 @@ For selection from changed paths, use the active `dependency.json` and the check
 changed paths or commits -> NED packages -> features -> simulation configurations
 ```
 
-Record the mapping evidence. Select only directly related configurations, test types, runs or seeds, and result ingredients. A missing mapping is a coverage gap. It does not justify an unrelated full-suite run.
-
-For explicitly named configurations, record the direct selection and its relation to the behavior claim. A fingerprint run does not inherently require dependency-based selection.
-
-The calling workflow supplies the comparison controls and any union rule. Keep build mode, configuration, run, seed, time limit, and result ingredients like-for-like across those controls.
+Record the mapping that justified the selection. When the request names configurations, use that direct selector. Report missing mappings as coverage gaps.
 
 ## Result facts
 
-| Runner | Result | Meaning |
-| --- | --- | --- |
-| Test | `PASS` | The selected test reported success. Compare this result with its recorded expectation. |
-| Test | `FAIL` | The selected test ran and reported a mismatch. |
-| Test | `ERROR` | The build, runner, or simulation failed. |
-| Test | `NOT_RUN` | No cases executed. |
-| Update | `KEEP` | The baseline did not change. |
-| Update | `INSERT`, `UPDATE` | The operation changed recorded expectations. |
-| Update | `ERROR` | The update failed. |
+Some tests expect `FAIL` or `ERROR`. Record the observed and expected outcomes and confirm that the failure cause matches the expectation. Baseline updater statuses `KEEP`, `INSERT`, and `UPDATE` describe store operations. Follow the checkout's baseline procedure and run the scoped test after an approved update.
 
-An `INSERT` or `UPDATE` result does not prove that the new value is correct. It never supplies baseline approval.
-
-Keep the observed result separate from whether the runner accepts it. Some cases expect `FAIL` or `ERROR`. Confirm that the cause matches the expected behavior before you use such a result as evidence.
-
-For a machine-readable handoff, use the skill-suite `.agents/scripts/normalize_verification.py --runner opp_repl` adapter. Supply command, working directory, mode, selector, configuration, run, seed, exit code, artifacts, flaky status, and recorded changed-result expectation/approval. The adapter normalizes facts to schema v1 and intentionally does not judge correctness.
-
-## Boundaries
+For a machine-readable handoff, use the skill-suite `.agents/scripts/normalize_verification.py --runner opp_repl` adapter with the scoped invocation, exit code, raw output, and recorded changed-result expectation and approval.
 
 Use `inet-fingerprint-regression` for fingerprint-specific first-divergence and baseline reasoning, and the result skills for quantitative scalar/vector interpretation. Use `inet-branch-cleanup` or `inet-branch-rebase` for branch construction, immutable refs, recovery, and human approval gates.
-
-Return the resolved interface, scope evidence, exact scoped invocation, normalized verification record, and raw artifacts. Include the dependency mapping when it supplies the selection. Report any unavailable capability or coverage gap.
