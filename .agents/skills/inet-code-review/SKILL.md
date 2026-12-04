@@ -18,6 +18,8 @@ Select references by effective behavior, including configuration-induced changes
 
 The `RP-*` labels index correctness probes. Establish a reachable trigger, the violated contract, the consequence, and the connection to the diff. Check that any proposed safeguard addresses behavior the actual callee or supported extension permits. Use `inet-ned-ini-analysis` for effective types and values. When the claim involves production behavior, check that the test reaches the intended caller and input. For tests that allocate `Packet` or `cMessage`, check cleanup before interpreting leak reports. Pick the owning verification skill when execution can resolve a concrete question.
 
+When evidence for a changed branch is unclear, use the [published coverage reports and test map](../../references/coverage-repository.md) to narrow the search to relevant fixtures. Read their assertions or run a targeted probe to establish what they verify.
+
 See [INET-specific traps](references/common-agent-pitfalls.md), [bug-pattern examples](references/bug-pattern-examples.md), and the [Block Ack](references/example-review.md) and [lifecycle](references/example-review-lifecycle.md) reviews for domain examples.
 
 ## Run the compliance pass and report

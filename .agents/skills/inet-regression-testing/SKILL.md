@@ -11,6 +11,8 @@ Use the checkout's test category rules and test anatomy to select the kind of ev
 
 Tie the case to the changed path and symbol. Use a minimal fixture that reaches the production gate, API, or configuration and observes the claimed outcome. For example, a timer helper can be correct while its caller passes an absolute deadline where a duration is required. Test the caller's expiry time to cover that integration contract.
 
+When looking for an existing fixture to extend, use the [published test map and coverage reports](../../references/coverage-repository.md) to find tests that reached the production function and branches that warrant a probe. Verify that the fixture can drive the required input and assert the behavior.
+
 ## Select failure-path probes
 
 Choose applicable probes from the changed mechanism:

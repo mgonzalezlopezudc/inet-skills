@@ -15,6 +15,8 @@ The current INET baseline is `tests/fingerprint/store.json`. Each entry identifi
 
 ## Select and run cases
 
+When starting from a changed path or diff, use the [published test map](../../references/coverage-repository.md#select-tests-for-a-change) to find candidate fingerprint configurations. Confirm their relevance to the change before choosing explicit filters for focused validation.
+
 Use the mode required by the checkout. The runner builds by default. `--no-build` requires matching current binaries, including for configuration discovery in some dry runs.
 
 ```sh
