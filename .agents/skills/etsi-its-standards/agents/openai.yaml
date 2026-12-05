@@ -1,0 +1,4 @@
+interface:
+  display_name: "ETSI ITS Standards"
+  short_description: "Find ITS-G5 clauses, references and equation page locators"
+  default_prompt: "Use $etsi-its-standards to find the applicable ITS-G5 clauses and trace their references. Verify the edition and PDF page before citing the requirement."

@@ -55,6 +55,34 @@ EXPLICIT_FIGURE_RE = re.compile(
 EXPLICIT_ANNEX_RE = re.compile(
     r"\b[Aa][Nn][Nn][Ee][Xx][ \t]+(?P<label>[A-Z]{1,2}(?:\.\d+)*)(?!\w|\.\d)",
 )
+ETSI_OBJECT_LABEL = r"(?:[A-Z]\.)?\d+(?:-\d+[A-Za-z]?)?(?!\w|[.-]\d)"
+ETSI_TABLE_RE = re.compile(rf"\bTable\s+(?P<label>{ETSI_OBJECT_LABEL})", re.IGNORECASE)
+ETSI_FIGURE_RE = re.compile(rf"\bFigure\s+(?P<label>{ETSI_OBJECT_LABEL})", re.IGNORECASE)
+ETSI_EQUATION_RE = re.compile(r"\bEquation\s+(?P<label>\d+)\b", re.IGNORECASE)
+ETSI_BIBLIOGRAPHY_RE = re.compile(r"\[(?P<label>(?:i\.)?\d+)\]")
+ETSI_DESIGNATION = (
+    r"ETSI\s+(?P<family>EN|TS)\s+(?P<number>\d{3}\s+\d{3}(?:-\d+)*)"
+    r"(?:\s+V(?P<version>\d+(?:\.\d+){2}))?"
+)
+ETSI_BIBLIOGRAPHY_TOKEN = r"\[(?P<bibliography>(?:i\.)?\d+)\]"
+ETSI_OBJECT_SERIES = (
+    r"(?:\s*[,]?\s*(?:and\s+)?(?:clauses?|subclauses?|tables?|figures?|annex(?:es)?)"
+    r"\s+[A-Z0-9][A-Z0-9.-]*)*"
+)
+ETSI_QUALIFIER_BEFORE_RE = re.compile(
+    rf"{ETSI_DESIGNATION}(?:\s+{ETSI_BIBLIOGRAPHY_TOKEN})?"
+    rf"{ETSI_OBJECT_SERIES}\s*[,:(]?\s*(?:and\s+)?$", re.IGNORECASE
+)
+ETSI_QUALIFIER_AFTER_RE = re.compile(
+    rf"^{ETSI_OBJECT_SERIES}\s+(?:of|in)\s+{ETSI_DESIGNATION}"
+    rf"(?:\s+{ETSI_BIBLIOGRAPHY_TOKEN})?", re.IGNORECASE
+)
+ETSI_OBJECT_CITATION_AFTER_RE = re.compile(rf"^\s+{ETSI_BIBLIOGRAPHY_TOKEN}")
+ETSI_DESIGNATION_RE = re.compile(ETSI_DESIGNATION, re.IGNORECASE)
+ETSI_CLAUSE_RE = re.compile(
+    r"\b(?:clauses?|subclauses?)\s+(?P<label>(?:\d{1,2}|[A-Z](?=\.\d))(?:\.\d+)*)"
+    r"(?!\w|\.\d)", re.IGNORECASE
+)
 CUE_REFERENCE_RE = re.compile(
     r"\b(?:see|defined in|described in|specified in|according to|"
     r"procedures? (?:in|of)|rules? (?:in|of))\s+"
@@ -107,6 +135,13 @@ class _ReferenceCandidate:
     start: int
     end: int
     unsafe_reason: str | None = None
+    etsi_designation: tuple[str, str | None] | None = None
+
+
+def _etsi_identity(designation: re.Match) -> tuple[str, str | None]:
+    family = designation.group("family").lower()
+    number = "".join(designation.group("number").split())
+    return f"etsi-{family}-{number}", designation.group("version")
 
 
 def _sha256(text: str) -> str:
@@ -169,12 +204,13 @@ def _definition_nodes(
     analysis: StructureAnalysis,
 ) -> tuple[StructureAnalysis, tuple[StructureDiagnostic, ...]]:
     pages = _page_offsets(analysis)
+    is_etsi = analysis.document.document_id.startswith("etsi-")
     definition_parents = tuple(
         node
         for node in analysis.nodes
         if node.kind == NodeKind.CLAUSE
         and node.label.startswith("3.")
-        and "definition" in node.title.casefold()
+        and ("definition" in node.title.casefold() or (is_etsi and node.title.casefold() == "terms"))
     )
     candidates: list[tuple[str, SourceSpan, str]] = []
     for parent in definition_parents:
@@ -188,7 +224,9 @@ def _definition_nodes(
                 term = " ".join(match.group("term").split())
                 if (
                     not term
-                    or not term[0].isalpha()
+                    or not (term[0].isalpha() or (
+                        is_etsi and re.match(r"\d+-[a-z]", term, re.IGNORECASE)
+                    ))
                     or NON_TERM_RE.match(term)
                     or any(character in term for character in ".?!;")
                 ):
@@ -289,7 +327,9 @@ def _unsafe_reference_reason(
 
 
 def _reference_candidates(
-    analysis: StructureAnalysis, node: StandardNode
+    analysis: StructureAnalysis,
+    node: StandardNode,
+    bibliography: Mapping[str, tuple[str, str | None]],
 ) -> tuple[_ReferenceCandidate, ...]:
     candidates = []
     explicit_patterns = (
@@ -298,6 +338,16 @@ def _reference_candidates(
         (EXPLICIT_FIGURE_RE, NodeKind.FIGURE),
         (EXPLICIT_ANNEX_RE, NodeKind.CLAUSE),
     )
+    is_etsi = analysis.document.document_id.startswith("etsi-")
+    if is_etsi:
+        explicit_patterns = (
+            (ETSI_CLAUSE_RE, NodeKind.CLAUSE),
+            (ETSI_TABLE_RE, NodeKind.TABLE),
+            (ETSI_FIGURE_RE, NodeKind.FIGURE),
+            (EXPLICIT_ANNEX_RE, NodeKind.CLAUSE),
+            (ETSI_EQUATION_RE, NodeKind.EQUATION),
+            (ETSI_BIBLIOGRAPHY_RE, NodeKind.BIBLIOGRAPHY),
+        )
     for node_span in node.source_spans:
         text = analysis.text[node_span.start_offset : node_span.end_offset]
         for pattern, target_kind in explicit_patterns:
@@ -311,16 +361,44 @@ def _reference_candidates(
                     and node.label.casefold() == target_label.casefold()
                 ):
                     continue
+                etsi_designation = None
+                unsafe_reason = None
+                if target_kind != NodeKind.BIBLIOGRAPHY:
+                    unsafe_reason = _unsafe_reference_reason(
+                        analysis, absolute_start, absolute_end, target_kind, target_label
+                    )
+                if is_etsi and target_kind != NodeKind.BIBLIOGRAPHY:
+                    before = text[max(0, match.start() - 100):match.start()]
+                    after = text[match.end():match.end() + 100]
+                    qualifier = (
+                        ETSI_QUALIFIER_BEFORE_RE.search(before)
+                        or ETSI_QUALIFIER_AFTER_RE.match(after)
+                    )
+                    if qualifier:
+                        etsi_designation = _etsi_identity(qualifier)
+                    citation = qualifier or ETSI_OBJECT_CITATION_AFTER_RE.match(after)
+                    if citation and citation.group("bibliography"):
+                        cited = bibliography.get(citation.group("bibliography"))
+                        if cited is not None and etsi_designation is None:
+                            etsi_designation = cited
+                        elif cited is not None:
+                            name, version = etsi_designation
+                            if name != cited[0] or (version and cited[1] and version != cited[1]):
+                                etsi_designation = None
+                                unsafe_reason = "inline ETSI designation disagrees with the bibliography"
+                            else:
+                                etsi_designation = name, version or cited[1]
+                        elif etsi_designation is None:
+                            unsafe_reason = "object reference is qualified by a bibliography entry"
                 candidates.append(
                     _ReferenceCandidate(
-                        raw_text=match.group(),
+                        raw_text=" ".join(match.group().split()) if is_etsi else match.group(),
                         target_kind=target_kind,
                         target_label=target_label,
                         start=absolute_start,
                         end=absolute_end,
-                        unsafe_reason=_unsafe_reference_reason(
-                            analysis, absolute_start, absolute_end, target_kind, target_label
-                        ),
+                        unsafe_reason=unsafe_reason,
+                        etsi_designation=etsi_designation,
                     )
                 )
 
@@ -357,9 +435,12 @@ def _resolve_reference(
     pages: tuple[_PageOffset, ...],
     catalog: Mapping[tuple[str, NodeKind, str], str],
     global_catalog: Mapping[tuple[NodeKind, str], tuple[str, ...]],
+    etsi_editions: Mapping[str, Mapping[str, str]],
 ) -> CrossReference:
     label_key = candidate.target_label.casefold()
-    global_candidates = global_catalog.get((candidate.target_kind, label_key), ())
+    global_candidates = ()
+    if candidate.target_kind not in {NodeKind.BIBLIOGRAPHY, NodeKind.EQUATION}:
+        global_candidates = global_catalog.get((candidate.target_kind, label_key), ())
     common = {
         "source_node_id": source_node.node_id,
         "raw_text": candidate.raw_text,
@@ -369,6 +450,33 @@ def _resolve_reference(
         "target_kind": candidate.target_kind,
         "target_label": candidate.target_label,
     }
+    if candidate.etsi_designation is not None:
+        designation, version = candidate.etsi_designation
+        editions = etsi_editions.get(designation, {})
+        document_ids = tuple(
+            document_id for edition, document_id in editions.items()
+            if version is None or edition == version
+        )
+        targets = tuple(sorted(
+            catalog[(document_id, candidate.target_kind, label_key)]
+            for document_id in document_ids
+            if (document_id, candidate.target_kind, label_key) in catalog
+        ))
+        if len(document_ids) > 1:
+            return CrossReference(
+                **common,
+                status=ReferenceStatus.AMBIGUOUS if len(targets) > 1 else ReferenceStatus.UNRESOLVED,
+                candidate_target_ids=targets,
+                reason="multiple indexed editions of the cited ETSI document",
+            )
+        if targets:
+            return CrossReference(
+                **common, status=ReferenceStatus.RESOLVED, target_node_id=targets[0],
+            )
+        return CrossReference(
+            **common, status=ReferenceStatus.UNRESOLVED,
+            reason=f"cited ETSI edition or canonical target for {designation} is absent from the corpus",
+        )
     if candidate.unsafe_reason is not None:
         return CrossReference(
             **common,
@@ -435,8 +543,12 @@ def analyze_semantics(
     """Add definitions, resolve conservative references, and emit lint findings."""
 
     augmented = {}
+    etsi_editions: dict[str, dict[str, str]] = defaultdict(dict)
     for document_id, analysis in analyses.items():
         augmented[document_id], _ = _definition_nodes(analysis)
+        if document_id.startswith("etsi-"):
+            designation, revision = document_id.rsplit("-v", 1)
+            etsi_editions[designation][revision] = document_id
 
     catalog = {}
     global_targets: dict[tuple[NodeKind, str], list[str]] = defaultdict(list)
@@ -457,10 +569,16 @@ def analyze_semantics(
         pages = _page_offsets(analysis)
         references = []
         diagnostics = list(analysis.diagnostics)
+        bibliography = {
+            node.label: _etsi_identity(match)
+            for node in analysis.nodes
+            if node.kind == NodeKind.BIBLIOGRAPHY
+            and (match := ETSI_DESIGNATION_RE.match(node.title)) is not None
+        }
         for node in analysis.nodes:
-            if node.kind == NodeKind.DEFINITION:
+            if node.kind in {NodeKind.DEFINITION, NodeKind.BIBLIOGRAPHY, NodeKind.EQUATION}:
                 continue
-            for candidate in _reference_candidates(analysis, node):
+            for candidate in _reference_candidates(analysis, node, bibliography):
                 reference = _resolve_reference(
                     analysis,
                     node,
@@ -468,6 +586,7 @@ def analyze_semantics(
                     pages,
                     catalog,
                     global_catalog,
+                    etsi_editions,
                 )
                 references.append(reference)
                 if reference.status != ReferenceStatus.RESOLVED:

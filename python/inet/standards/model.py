@@ -28,6 +28,8 @@ class NodeKind(str, Enum):
     CLAUSE = "clause"
     TABLE = "table"
     FIGURE = "figure"
+    EQUATION = "equation"
+    BIBLIOGRAPHY = "bibliography"
     DEFINITION = "definition"
 
 

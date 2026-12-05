@@ -1,4 +1,4 @@
-"""Command-line interface for the canonical IEEE standards corpus."""
+"""Command-line interface for the canonical standards corpus."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def add_common_options(parser: argparse.ArgumentParser) -> None:
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Build and navigate a canonical IEEE standards corpus."
+        description="Build and navigate a canonical IEEE and ETSI standards corpus."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -66,7 +66,7 @@ def create_parser() -> argparse.ArgumentParser:
     lint_parser.add_argument("--json", action="store_true")
 
     get_parser = subparsers.add_parser(
-        "get", help="retrieve an exact clause, table, figure, definition, node id, or source span"
+        "get", help="retrieve an exact node by kind and label, node ID, or source span"
     )
     add_common_options(get_parser)
     get_parser.add_argument(

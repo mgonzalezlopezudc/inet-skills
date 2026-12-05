@@ -29,7 +29,7 @@ except ImportError:
 DEFAULT_STANDARDS_DIR = Path("standards")
 DEFAULT_OUTPUT_DIR = DEFAULT_STANDARDS_DIR / "processed"
 EXTRACTOR_IMPLEMENTATION = "poppler-pdftotext"
-EXTRACTOR_VERSION = "3"
+EXTRACTOR_VERSION = "4"
 PDFTOTEXT_ARGS = ("-layout",)
 LICENSE_FOOTER_RE = re.compile(
     r"^\s*Authorized licensed use limited to: .* Downloaded on .* "
@@ -47,7 +47,7 @@ class DocumentProfile:
 
 
 # Reviewed identity contracts. Supporting PDFs are deliberately not auto-ingested
-# by the IEEE structural recognizer.
+# by the structural recognizers.
 DOCUMENT_PROFILES = {
     "80211-2016.pdf": DocumentProfile(
         document_id="ieee80211-2016",
@@ -73,6 +73,18 @@ DOCUMENT_PROFILES = {
         revision="2024",
         kind=DocumentKind.AMENDMENT,
         amends=("ieee80211-2024",),
+    ),
+    "en_303797v020101p.pdf": DocumentProfile(
+        document_id="etsi-en-303797-v2.1.1",
+        title="ETSI EN 303 797 V2.1.1",
+        revision="2.1.1",
+        kind=DocumentKind.BASE_STANDARD,
+    ),
+    "ts_1038360402v020101p.pdf": DocumentProfile(
+        document_id="etsi-ts-103836-4-2-v2.1.1",
+        title="ETSI TS 103 836-4-2 V2.1.1",
+        revision="2.1.1",
+        kind=DocumentKind.BASE_STANDARD,
     ),
 }
 
@@ -239,6 +251,7 @@ def separate_reference_footnotes(pdf_path: Path, page_number: int, text: str) ->
 def extract_pdf_pages(
     pdf_path: Path, pages: tuple[int, ...] | None, pdf_page_count: int
 ) -> list[tuple[int, str]]:
+    is_etsi = profile_for_pdf(pdf_path).document_id.startswith("etsi-")
     page_numbers = pages or tuple(range(1, pdf_page_count + 1))
     if page_numbers and page_numbers[-1] > pdf_page_count:
         raise ValueError(
@@ -267,10 +280,17 @@ def extract_pdf_pages(
                 f"{pdf_path.name}: extracted {len(segment_pages)} pages for PDF range "
                 f"{start}-{end}, expected {len(expected_numbers)}"
             )
-        extracted.extend(
-            (number, separate_reference_footnotes(pdf_path, number, clean_page_text(text)))
-            for number, text in zip(expected_numbers, segment_pages)
-        )
+        for number, text in zip(expected_numbers, segment_pages):
+            if is_etsi:
+                # Remove running headers and footers while preserving body alignment.
+                lines = text.splitlines()
+                text = "\n".join(
+                    line.rstrip() for line in lines
+                    if not re.fullmatch(r"\s*(?:\d+\s+ETSI (?:EN|TS) .+|ETSI)\s*", line)
+                ).strip("\n")
+            else:
+                text = separate_reference_footnotes(pdf_path, number, clean_page_text(text))
+            extracted.append((number, text))
     return extracted
 
 
@@ -295,6 +315,11 @@ def expected_document(
         raise FileNotFoundError(f"missing standards PDF: {path}")
     profile = profile_for_pdf(path)
     information = pdfinfo(path)
+    if profile.document_id.startswith("etsi-") and "Subject" in information:
+        # Official ETSI PDFs expose the designation and edition in the subject.
+        subject = information["Subject"].replace(" - ", " ")
+        if f"ETSI {subject}" != profile.title:
+            raise ValueError(f"{path.name}: PDF subject {subject!r} does not match {profile.title}")
     page_count = int(information.get("Pages", "0"))
     if page_count <= 0:
         raise RuntimeError(f"pdfinfo did not report a positive page count for {path}")

@@ -69,6 +69,7 @@ profiles:
   wifi:
     extends: [core]
     skills:
+      - etsi-its-standards
       - ieee80211-standards
       - inet-80211-packet-debugging
       - inet-80211-regression-testing
@@ -129,6 +130,26 @@ skills:
     checkout_requirements:
       required: []
       optional: [standards]
+
+  etsi-its-standards:
+    metadata:
+      display_name: ETSI ITS Standards
+      short_description: Find ITS-G5 clauses, references and equation page locators
+      default_prompt: Use $etsi-its-standards to find the applicable ITS-G5 clauses and trace their references. Verify the edition and PDF page before citing the requirement.
+    dependencies: []
+    required_tools: [inet_process_standards]
+    checkout_requirements:
+      required: []
+      optional: [standards]
+    deployment_files:
+      - bin/inet_process_standards
+      - python/inet/standards/corpus.py
+      - python/inet/standards/index.py
+      - python/inet/standards/main.py
+      - python/inet/standards/model.py
+      - python/inet/standards/processor.py
+      - python/inet/standards/semantics.py
+      - python/inet/standards/structure.py
 
   inet-80211-packet-debugging:
     metadata:

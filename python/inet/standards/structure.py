@@ -55,6 +55,20 @@ TOP_LEVEL_CLAUSE_RE = re.compile(
     r"(?P<separator>\s+)(?P<title>.*\S)\s*$"
 )
 ANNEX_RE = re.compile(r"^(?P<indent>\s*)Annex\s+(?P<label>[A-Z]{1,2})\s*$")
+ETSI_CAPTION_RE = re.compile(
+    r"^\s*(?P<kind>Table|Figure)\s+(?P<label>(?:[A-Z]\.)?\d+):[ \t]+(?P<title>\S.*)$"
+)
+ETSI_CLAUSE_RE = re.compile(
+    r"^ {0,5}(?P<label>(?:\d{1,2}|[A-Z](?=\.\d))(?:\.\d+)*)"
+    r"[ \t]{2,}(?P<title>[A-Z]\S*(?:[ \t]{1,2}\S+)*)\s*$"
+)
+ETSI_ANNEX_RE = re.compile(
+    r"^Annex +(?P<label>[A-Z]) +\((?:normative|informative)\):[ \t]*(?P<title>.*)$"
+)
+ETSI_BIBLIOGRAPHY_RE = re.compile(
+    r"^ +\[(?P<label>(?:i\.)?\d+)\][ \t]{2,}(?P<title>\S.*)$"
+)
+ETSI_EQUATION_RE = re.compile(r"[ \t]{8,}\((?P<label>\d+)\)[ \t]*$")
 INDEX_LEADER_RE = re.compile(r"\.{4,}\s*\d+\s*$")
 CONTINUED_RE = re.compile(r"\(continued\)\s*$", re.IGNORECASE)
 MEASUREMENT_TITLE_RE = re.compile(
@@ -267,6 +281,8 @@ def _candidate_from_line(
     index: int,
 ) -> DetectedHeading | None:
     line = lines[index]
+    if document.document_id.startswith("etsi-"):
+        return _etsi_candidate_from_line(document, lines, index)
     match = TABLE_FIGURE_RE.match(line.text)
     kind: NodeKind
     label: str
@@ -361,6 +377,71 @@ def _candidate_from_line(
         annex_marker=bool(re.fullmatch(
             r"\((?:normative|informative)\)", next_nonempty, re.IGNORECASE
         )),
+    )
+
+
+def _etsi_candidate_from_line(
+    document: StandardDocument, lines: tuple[_Line, ...], index: int
+) -> DetectedHeading | None:
+    line = lines[index]
+    annex = False
+    for pattern, kind in (
+        (ETSI_CAPTION_RE, NodeKind.TABLE),
+        (ETSI_ANNEX_RE, NodeKind.CLAUSE),
+        (ETSI_CLAUSE_RE, NodeKind.CLAUSE),
+        (ETSI_BIBLIOGRAPHY_RE, NodeKind.BIBLIOGRAPHY),
+        (ETSI_EQUATION_RE, NodeKind.EQUATION),
+    ):
+        match = pattern.search(line.text)
+        if match is None:
+            continue
+        label = match.group("label")
+        if pattern == ETSI_CAPTION_RE and match.group("kind") == "Figure":
+            kind = NodeKind.FIGURE
+        if kind == NodeKind.EQUATION:
+            # The extraction is a locator. The formula can straddle the label line.
+            title = f"Equation {label}"
+        else:
+            raw_title = match.group("title")
+            following = lines[index + 1] if index + 1 < len(lines) else None
+            if (
+                raw_title and kind in {NodeKind.CLAUSE, NodeKind.TABLE, NodeKind.FIGURE}
+                and following is not None and following.page == line.page
+                and len(following.text) - len(following.text.lstrip()) == match.start("title")
+                and not INDEX_LEADER_RE.search(following.text)
+            ):
+                raw_title += " " + following.text.strip()
+            title = _clean_title(raw_title)
+        if pattern == ETSI_ANNEX_RE:
+            annex = True
+            title = title or _annex_title(lines, index, label)
+        break
+    else:
+        return None
+
+    raw_heading = line.text.strip()
+    start = line.start_offset + len(line.text) - len(line.text.lstrip())
+    span = SourceSpan(
+        document_id=document.document_id,
+        pdf_page_start=line.page.number,
+        pdf_page_end=line.page.number,
+        start_offset=start,
+        end_offset=start + len(raw_heading),
+        text_sha256=_sha256(raw_heading),
+    )
+    index_evidence = line.page.region == PageRegion.INDEX or INDEX_LEADER_RE.search(line.text)
+    return DetectedHeading(
+        candidate=HeadingCandidate(
+            kind=kind, label=label, title=title, raw_heading=raw_heading,
+            span=span, confidence=0.65 if index_evidence else 0.9,
+        ),
+        page_region=line.page.region,
+        line_number=line.number,
+        separator_width=1,
+        explicit_continuation=bool(CONTINUED_RE.search(title)),
+        index_evidence=bool(index_evidence),
+        separate_paragraph=True,
+        annex_marker=annex,
     )
 
 
@@ -609,7 +690,7 @@ def analyze_structure(
         (
             index
             for index, classification in enumerate(classifications)
-            if classification
+            if detected[index].candidate.kind != NodeKind.EQUATION and classification
             in {
                 OccurrenceClassification.CANONICAL,
                 OccurrenceClassification.CONTINUATION,
@@ -654,7 +735,10 @@ def analyze_structure(
     for index in canonical_order:
         candidate = detected[index].candidate
         start = candidate.span.start_offset
-        section_spans = tuple(node_spans[node_ids[index]])
+        section_spans = (
+            (candidate.span,) if candidate.kind == NodeKind.EQUATION
+            else tuple(node_spans[node_ids[index]])
+        )
 
         parent_id: str | None = None
         if candidate.kind == NodeKind.CLAUSE:
@@ -685,7 +769,7 @@ def analyze_structure(
             parent_id = preceding_clause_id
 
         size = sum(span.end_offset - span.start_offset for span in section_spans)
-        if size < tiny_node_characters:
+        if size < tiny_node_characters and candidate.kind != NodeKind.EQUATION:
             diagnostics.append(
                 StructureDiagnostic(
                     code="tiny-node",

@@ -37,6 +37,16 @@ cases:
     kind: negative
     prompt: Plot the recorded packet delivery ratio from these existing scalar result files.
     forbidden_skills: [ieee-standards]
+
+  - id: etsi-its-standards-positive
+    kind: positive
+    prompt: Find the ITS-G5 Release 2 airtime limit and trace the GeoNetworking references to the access specification.
+    expected_skills: [etsi-its-standards]
+  - id: etsi-its-standards-negative
+    kind: negative
+    prompt: Look up the IEEE 802.11be OFDMA resource unit tables for an indoor Wi-Fi simulation.
+    forbidden_skills: [etsi-its-standards]
+
   - id: protocol-tests-positive
     kind: positive
     prompt: Run only the Wi-Fi N_BlockAck protocol test through INET's integrated runner and diagnose any build or assertion failure.
