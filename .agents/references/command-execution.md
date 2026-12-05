@@ -8,6 +8,8 @@ If the shell starts fresh for each call and the required tool is absent, load th
 source "$OMNETPP_ROOT/setenv" && source ./setenv
 ```
 
+When using an `opp_repl` source checkout, source its `setenv` after this setup.
+
 Check that `INET_ROOT` and the selected executables resolve to the intended checkout and toolchain. The OMNeT++ virtual environment may have `opp_repl` while lacking `yaml` or `jsonschema`. Probe the required imports using the interpreter that will run the command. Use a verified interpreter explicitly for Python scripts. For a checkout gate that starts `python3` through PATH, `PATH="/usr/bin:$PATH"` can select system Python for that gate when its imports pass. Keep the simulation runner in its matching environment.
 
 ## Diagnose access failures

@@ -21,7 +21,9 @@ Record the `media` revision and local changes. Keep the reference revision and P
 
 ## Select and run chart tests
 
-Run from the INET root with an explicit `-f` analysis path filter. `--no-build` skips compilation with current binaries in the selected mode. It still runs simulations.
+For a diff-based run, use the chart map with the baseline resolved for the checkout. [Test map workflow](../../references/coverage-repository.md#select-tests-for-a-change)
+
+For a focused check, run from the INET root with an explicit `-f` analysis path filter. `--no-build` skips compilation with current binaries in the selected mode. It still runs simulations.
 
 ```sh
 opp_run_chart_tests --load . -p inet -m release \

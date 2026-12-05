@@ -1,32 +1,66 @@
 # INET coverage repository
 
-[inet-framework/coverage](https://github.com/inet-framework/coverage) publishes execution data from instrumented runs of INET `master`. Use `map/` to find candidate tests and the coverage reports to find source paths and branches worth exercising. Record the INET commit of each artifact used. `map/header.json` and `latest.json` can describe different commits when a report is published without a new map.
+[GitHub Actions](https://github.com/inet-framework/inet/actions) publishes maps by test kind. [inet-framework/coverage](https://github.com/inet-framework/coverage) publishes a weekly map under `map/` and line and branch coverage reports. Record the INET commit of each artifact used. The weekly `map/header.json` and report `latest.json` can describe different commits.
 
 ## Select tests for a change
 
-Follow the checkout's gate guide for test category, scope, and map acquisition. Start with the selector's default discovery from the INET root. `opp_repl` checks the local map and the coverage checkout configured by `test_map_repository` in `inet.opp`. When an ancestor map is available, it chooses the one closest to the comparison base. Set `base` to that comparison base and use `"$base...$head"` for committed changes. Use `--ignore-environment` for local selection when the checkout's guide calls for it.
+Run from the INET root and follow the checkout's gate guide for test category, scope, and build mode. Use `opp_repl` [`6e84d89`](https://github.com/omnetpp/opp_repl/commit/6e84d892a2b9072ac2eebe37a864145a1d2bf97e) or newer for this workflow. [Command execution](command-execution.md#load-the-environment-in-the-command-that-uses-it)
+
+For a single commit, set `changes` to that commit and `base` to its first parent. For `A..B`, set `base` to `A`. For `<upstream>...HEAD` or `<upstream>...worktree`, use the merge base of upstream and `HEAD`. The runner reads the current worktree. For a committed target, run from a clean worktree at that commit. Use `worktree` for local edits against `HEAD` or `<upstream>...worktree` to include the branch and its local edits.
+
+Reuse a suitable local map at the comparison base when available. Otherwise, prefer a recent map of the required kind from GitHub Actions. The selector checks changes from the map commit to both ends of the comparison. A newer ancestor map reduces selection caused by intervening changes. This statistical example compares local edits against `HEAD`.
 
 ```sh
-opp_select_tests --load . -p inet --changes "$base...worktree" \
-  --kind fingerprint --explain --ignore-environment
+changes=worktree
+base=$(git rev-parse HEAD) &&
+  map_parent=$(mktemp -d) &&
+  map_dir="$map_parent/statistical" &&
+  GH_TOKEN=$(gh auth token) GITHUB_REPOSITORY=inet-framework/inet \
+    _scripts/github/get-test-map.sh statistical-test-map.yml statistical "$base" "$map_dir"
 ```
 
-Use the required `--kind` or repeat it for multiple kinds. To select with a specific CI artifact, add `--map` pointing to the directory containing `header.json`. The selector can continue after an ancestry warning for an extracted map. Before using it for a gate, verify ancestry with `git merge-base --is-ancestor "$map_commit" "$base"`. Use the `.commit` field of `header.json` and the resolved comparison base (`B` in the selector's `Changes` line).
+For another suite, change the workflow, test kind, and runner together. Chart maps come from `chart-test-map.yml`. Fingerprint, protocol, module, packet, queueing, and unit maps come from their corresponding `<kind>-tests.yml` workflows. Use a disposable destination per kind because the script removes the destination first. The script can fall back to the weekly map or return without a map.
 
-If local and CI maps are unavailable, reuse a public coverage checkout or clone it to a fresh `coverage_repo` path. Repeat selection with `--map "$coverage_repo"` to search that repository's history for the newest map whose INET commit is an ancestor of the base.
+Set the required build mode and baseline as directed by the gate guide. Apply these checks to every map, including a map found by default discovery. Check that the header reports no tracked changes in INET or `opp_repl`, that the INET commit is an ancestor of `base` (shown as `B` by the selector), and that `tests.json` contains the requested kind. A missing kind selects the full suite. If a map check fails, try another map.
+
+```sh
+map_commit=$(jq -er 'select(.changed_files == false and .opp_repl_changed_files == false) | .commit' \
+  "$map_dir/header.json") &&
+  git merge-base --is-ancestor "$map_commit" "$base" &&
+  jq -e 'has("statistical")' "$map_dir/tests.json" >/dev/null &&
+  opp_select_tests --load . -p inet --changes "$changes" --map "$map_dir" \
+    --kind statistical --explain --ignore-environment
+```
+
+After the preview succeeds, review the selected cases and any full-suite reason. The runner can discover additional cases when the preview total is `?` or the map is partial. A map generated with case filters can yield a numeric total that covers only its recorded cases. If coverage is uncertain or the total is `?`, add `--dry-run` to the suite command below with a current build. Use the same change scope and map for the run.
+
+```sh
+opp_run_statistical_tests --load . -p inet -m debug --changes "$changes" \
+  --test-map "$map_dir" --ignore-environment -l INFO
+```
+
+`--test-map` alone can balance splits by recorded run times. Use `--changes` to enable filtering. Explicit case filters further restrict the map selection. Use the scope in the gate guide for the pre-push run. Run the directly related cases with explicit filters for focused evidence, including new cases. Use direct selectors for speed tests.
+
+`--ignore-environment` suppresses the full-suite fallback for environment warnings, including a dirty map source. Apply it only after the map checks pass. When an environment difference can affect test dependencies, use a matching environment or omit the flag in both preview and execution to keep the conservative fallback. For CI reproduction, follow the workflow's toolchain and flags. Unknown statistical or chart baselines and new C++ include dependencies (rule R6) can also widen selection.
+
+Record the map source and INET commit, comparison range, and ignored environment differences. For each kind, capture the runner's `Selected N of M` line and any reason for full-suite selection. If only the standalone preview is available, label its count as a preview and preserve any unknown total. Report execution as `NOT_RUN` when only a preview ran or the runner found zero cases.
+
+If Python can import the compatible runner and its console scripts are absent, invoke `python3 -c 'from opp_repl.main import select_tests_main; select_tests_main()'` with the same arguments. Use `show_test_map_main` for `opp_show_test_map`.
+
+### Map fallbacks
+
+When the CI artifact is unavailable, preview with `--map` omitted to look in the default local map and the coverage checkout configured by `test_map_repository` in `inet.opp`. Discovery can choose a newer map without the requested kind or return the default path when no ancestor qualifies. Validate the directory printed on the `Map:` line, then pass that directory explicitly. To search the weekly map history instead, pass its checkout with `--map "$coverage_repo"`. Reuse an existing checkout or clone to a fresh path.
 
 ```sh
 git clone --branch master --single-branch --filter=blob:none --no-checkout \
   https://github.com/inet-framework/coverage.git "$coverage_repo"
 ```
 
-To run the map-selected cases, pass the same `--changes` to the suite runner and use `--test-map` with the chosen map directory. With `--test-map` alone, `opp_run_fingerprint_tests` uses the map to weight splits. Follow the checkout's workflow when reproducing CI, including its environment and flags. See the [opp_repl test map guide](https://github.com/omnetpp/opp_repl/blob/main/doc/test_map.md).
+Check for shallow history if no ancestor map is found. If a required map-based gate cannot run, report it as `NOT_RUN` and retain the results of any directly related cases as focused evidence.
 
-If the map commands are missing, load the INET environment and select the `opp_repl` revision used by the checkout's relevant workflow. See [command execution](command-execution.md). If running that source checkout on `PYTHONPATH` without installed console scripts, use `python3 -c 'from opp_repl.main import select_tests_main; select_tests_main()'` with the same arguments. Use `show_test_map_main` for `opp_show_test_map`.
+### Build a local map
 
-Record the map source and INET commit, comparison range, and environment differences. For each kind, keep the reported `selected N of M` count or the `all tests are selected` reason. A selection previews which tests to run. Report a zero-case selection as `NOT_RUN` for test execution.
-
-Check the selection against the active tests and the changed behavior. Include relevant direct cases absent from the map, including new tests. If the selector finds no ancestor map, check for shallow history and try a compatible CI artifact or older map. If selection is still unavailable, run the directly related cases and report any required map-based check as unrun.
+Use a clean checkout at the comparison base when you need a map for a different build or feature set, or when the cost of making a map is justified by repeated use. With a coverage-capable OMNeT++ environment, `opp_update_test_map --load . -p inet --kind statistical` builds INET in coverage mode, runs the suite, and writes `coverage/test-map/map`. Use `-o` for a separate output directory. With `--update-from "$old_map"`, reuse an ancestor map with compatible build tables (`build-tables.json.gz`). See the [opp_repl test map guide](https://github.com/omnetpp/opp_repl/blob/main/doc/test_map.md#update-a-map).
 
 ## Find tests that used a path or function
 
@@ -43,9 +77,12 @@ Use `path` relative to the INET root and take `line` from that file at the INET 
 ```sh
 opp_show_test_map --map "$map_dir" "$path" --tests
 opp_show_test_map --map "$map_dir" "$path" --line "$line"
+opp_show_test_map --map "$map_dir" --test "$test_key_regex"
 ```
 
 `--tests` lists tests linked to recorded functions, NED types, INI sections, or data in the file. To find tests affected through header includes, use `opp_select_tests` on the change. `--line` counts runs of the containing C++ function and lists the associated tests by kind. Check their configuration, stimulus, and assertions for the input or branch in question.
+
+`--test` looks up files used by matching run keys. Use `opp_list_test_outliers "$map_dir" --top 10` to find slow runs in maps that record elapsed times. The numbers are coverage-mode timings. For map maintenance, `opp_check_test_selection` checks whether a selection included the cases with changed results across two full runs. `opp_compare_test_map_runs` compares newly recorded runs against the map at the same source revision. See the [opp_repl test map guide](https://github.com/omnetpp/opp_repl/blob/main/doc/test_map.md).
 
 ## Inspect published coverage
 

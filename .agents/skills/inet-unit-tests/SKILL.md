@@ -7,7 +7,9 @@ description: Run focused INET C++ unit tests or OMNeT++ module tests. Use for th
 
 Use the checkout's gate guidance for scope, mode, and build freshness. See [project guidance discovery](../../references/project-guidance-discovery.md) and [command execution](../../references/command-execution.md).
 
-Run from the INET root. These examples select the local `inet.opp` and one regex per runner. Combine names in the regex when testing more than one case. Omit `-f` for a full category run. On checkouts without `inet.opp`, use `--load @opp -p inet` with `INET_ROOT` pointing at that checkout.
+For a diff-based run, select with the map for the `unit` or `module` kind. [Test map workflow](../../references/coverage-repository.md#select-tests-for-a-change)
+
+Run from the INET root. These examples select the local `inet.opp` and one regex per runner. Combine names in the regex when testing more than one case. Omit `-f` for a full category run without change selection. On checkouts without `inet.opp`, use `--load @opp -p inet` with `INET_ROOT` pointing at that checkout.
 
 ```sh
 opp_run_unit_tests --load . -p inet -m debug -f '(First|Second|Third).*\.test'

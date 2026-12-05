@@ -17,6 +17,8 @@ Run from the INET root with `--load . -p inet`. If the checkout has no `inet.opp
 
 ## Select and run tests
 
+For a diff-based run, use the protocol map to preview the affected test files. [Test map workflow](../../references/coverage-repository.md#select-tests-for-a-change)
+
 ```bash
 # One test
 opp_run_protocol_tests --load . -p inet -m debug -w wifi -f 'N_BlockAck\.test$'

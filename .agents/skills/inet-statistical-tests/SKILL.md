@@ -21,14 +21,16 @@ Record the `statistics` revision and any local changes. Keep the baseline and en
 
 ## Preview and run the selected cases
 
-Run from the INET root with an explicit directory selector. `-w`, `-i`, and `-c` filter the working directory, INI filename, and configuration. Use the workflow's scope and mode for CI reproduction.
+For a diff-based run, use the statistical map with the baseline resolved for the checkout and check the selection before execution. [Test map workflow](../../references/coverage-repository.md#select-tests-for-a-change)
+
+For a focused check, run from the INET root with filters that identify the cases. `-w`, `-i`, and `-c` filter the working directory, INI filename, and configuration. Use the workflow's scope and mode for CI reproduction.
 
 ```bash
 opp_run_statistical_tests --load . -p inet -m debug \
     -w '^examples/wireless(/|$)' -i '^omnetpp\.ini$' -c '^MyConfig$' --dry-run
 ```
 
-Remove `--dry-run` to execute. The current `inet.opp` pins statistical tests to run 0. In runners that pass the fixed run directly, it takes precedence over `-r`. Check the actual run numbers before making claims about other runs.
+A dry run can load the INET library for configuration discovery. Use `--no-build` only with a current library for the selected mode. Remove `--dry-run` to execute. The current `inet.opp` pins statistical tests to run 0. In runners that pass the fixed run directly, it takes precedence over `-r`. Check the actual run numbers before making claims about other runs.
 
 ## Diagnose failures
 

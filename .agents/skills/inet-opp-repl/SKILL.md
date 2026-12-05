@@ -11,13 +11,13 @@ Use the checkout's gate guidance for category and scope. See [project guidance d
 
 Run the selected command from the INET root with `--load . -p inet` to use its `inet.opp`. If that file is absent, use `--load @opp -p inet` with `INET_ROOT` pointing at the intended checkout. See [command execution](../../references/command-execution.md) for loading the environment.
 
-If the checkout uses a newer aspect such as `sim_time_limits` or a CI selector missing locally, use the `opp_repl` revision selected by the checkout's workflow. Source OMNeT++ and INET first, then activate the compatible runner environment. If running from a Python source checkout, select its entry point on `PATH` and put its module directory first on `PYTHONPATH`. Verify the specific command with `command -v` and the module with `python3 -c 'import opp_repl; print(opp_repl.__file__)'`. An `unknown aspect(s) ['sim_time_limits']` error identifies the incompatible runner before tests execute. Keep the project recipe intact.
+If the checkout uses a newer aspect such as `sim_time_limits` or a CI selector missing locally, use the `opp_repl` revision selected by the checkout's workflow. Verify the specific command with `command -v` and the module with `python3 -c 'import opp_repl; print(opp_repl.__file__)'`. An `unknown aspect(s) ['sim_time_limits']` error identifies the incompatible runner before tests execute. Keep the project recipe intact.
 
 If a required check cannot run, report `NOT_RUN` with the missing capability. For the adapter, supply `--not-run-reason '<missing capability>'`.
 
-## Select directly related cases
+## Select tests for a change
 
-When the request names configurations, use those direct selectors. For selection from changed paths, consult the [published test map](../../references/coverage-repository.md#select-tests-for-a-change). Use the checked-out NED/package/feature graph to trace configurations the map misses. Record how each case reaches the changed contract and report paths for which no direct case is available.
+Use explicit selectors for requested configurations and for the cases that exercise the changed contract. Use a recent map for the required kind to find candidate cases and run the regression cases selected for the change. Trace NED and feature configuration where the map has gaps. Record how each focused case reaches the changed contract. [Test map workflow](../../references/coverage-repository.md#select-tests-for-a-change)
 
 ## Match controls
 
