@@ -47,6 +47,15 @@ cases:
     prompt: Look up the IEEE 802.11be OFDMA resource unit tables for an indoor Wi-Fi simulation.
     forbidden_skills: [etsi-its-standards]
 
+  - id: flexray-standards-positive
+    kind: positive
+    prompt: Verify when the FlexRay v3.0.1 active star forwards a wakeup pattern and cite the applicable figure and PDF page.
+    expected_skills: [flexray-standards]
+  - id: flexray-standards-negative
+    kind: negative
+    prompt: Look up a CAN arbitration requirement in the Bosch CAN specification.
+    forbidden_skills: [flexray-standards]
+
   - id: protocol-tests-positive
     kind: positive
     prompt: Run only the Wi-Fi N_BlockAck protocol test through INET's integrated runner and diagnose any build or assertion failure.

@@ -10,10 +10,10 @@ from pathlib import Path
 
 try:
     from . import corpus
-    from .model import CrossReference, NodeKind, StandardNode, parse_node_id
+    from .model import CrossReference, NodeKind, StandardNode, parse_node_id, reference_display_text
 except ImportError:
     import corpus
-    from model import CrossReference, NodeKind, StandardNode, parse_node_id
+    from model import CrossReference, NodeKind, StandardNode, parse_node_id, reference_display_text
 
 
 INDEX_SCHEMA_VERSION = 2
@@ -679,7 +679,7 @@ def _reference_summary(
         raise StandardsIndexError(
             f"source span hash mismatch for {locator}; {corpus.REBUILD_INSTRUCTION}"
         )
-    if source_text != row["raw_text"]:
+    if reference_display_text(row["source_document_id"], source_text) != row["raw_text"]:
         raise StandardsIndexError(
             f"reference text mismatch for {locator}; {corpus.REBUILD_INSTRUCTION}"
         )

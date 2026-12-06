@@ -1,0 +1,4 @@
+interface:
+  display_name: "FlexRay Standards"
+  short_description: "Find FlexRay v3.0.1 clauses, figures and test cases"
+  default_prompt: "Use $flexray-standards to find the FlexRay v3.0.1 requirements or conformance case and cite the source PDF page."

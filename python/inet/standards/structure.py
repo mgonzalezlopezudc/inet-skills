@@ -69,6 +69,22 @@ ETSI_BIBLIOGRAPHY_RE = re.compile(
     r"^ +\[(?P<label>(?:i\.)?\d+)\][ \t]{2,}(?P<title>\S.*)$"
 )
 ETSI_EQUATION_RE = re.compile(r"[ \t]{8,}\((?P<label>\d+)\)[ \t]*$")
+FLEXRAY_HEADING_RE = re.compile(
+    r"^\s*(?:chapter\s+(?P<chapter>\d+)|appendix\s+(?P<appendix>[A-Z])"
+    r"|(?P<section>\d+(?:\.\d+)*|[A-Z](?:\.\d+)+))"
+    r"(?:\s+(?P<title>\S.*))?\s*$", re.IGNORECASE,
+)
+FLEXRAY_CONTENTS_PAGE_RE = re.compile(r"\.{4,}\s*(?P<page>\d+)\s*$")
+FLEXRAY_OBJECT_LABEL_PATTERN = r"(?:[A-Z0-9]+-)?\d+[A-Za-z]?"
+FLEXRAY_CAPTION_RE = re.compile(
+    rf"^\s*(?P<kind>Table|Figure)\s+(?P<label>{FLEXRAY_OBJECT_LABEL_PATTERN}):\s+(?P<title>\S.*)$"
+)
+# The EPL glossary labels its table without a colon. Other unpunctuated mentions
+# of numbered objects are usually prose references rather than captions.
+FLEXRAY_EPL_GLOSSARY_RE = re.compile(r"^\s*(?P<kind>Table)\s+(?P<label>G-1)\s+(?P<title>Glossary\.)\s*$")
+FLEXRAY_BIBLIOGRAPHY_RE = re.compile(
+    r"^\s*\[(?P<label>[A-Za-z0-9-]+)\]\s+(?P<title>\S.*)$"
+)
 INDEX_LEADER_RE = re.compile(r"\.{4,}\s*\d+\s*$")
 CONTINUED_RE = re.compile(r"\(continued\)\s*$", re.IGNORECASE)
 MEASUREMENT_TITLE_RE = re.compile(
@@ -445,12 +461,122 @@ def _etsi_candidate_from_line(
     )
 
 
+def _flexray_label(match: re.Match) -> str:
+    return (match.group("chapter") or match.group("appendix") or match.group("section")).upper()
+
+
+def _flexray_contents(contents_pages: Iterable[tuple[int, str]]) -> dict[tuple[str, int], str]:
+    contents = {}
+    for _, text in contents_pages:
+        label = None
+        title_lines = []
+        for line in text.splitlines():
+            page_number = FLEXRAY_CONTENTS_PAGE_RE.search(line)
+            heading = line[:page_number.start()] if page_number else line
+            if match := FLEXRAY_HEADING_RE.fullmatch(heading):
+                label = _flexray_label(match)
+                title_lines = [match.group("title") or ""]
+            elif label and heading.strip():
+                title_lines.append(heading)
+            if page_number and label:
+                contents[label, int(page_number.group("page"))] = _clean_title(" ".join(title_lines))
+                label = None
+    return contents
+
+
+def _flexray_heading(
+    document: StandardDocument, line: _Line, kind: NodeKind, label: str, title: str,
+) -> DetectedHeading:
+    raw_heading = line.text.strip()
+    start = line.start_offset + len(line.text) - len(line.text.lstrip())
+    return DetectedHeading(
+        candidate=HeadingCandidate(
+            kind=kind, label=label, title=title, raw_heading=raw_heading, confidence=0.95,
+            span=SourceSpan(
+                document_id=document.document_id,
+                pdf_page_start=line.page.number,
+                pdf_page_end=line.page.number,
+                start_offset=start,
+                end_offset=start + len(raw_heading),
+                text_sha256=_sha256(raw_heading),
+            ),
+        ),
+        page_region=line.page.region,
+        line_number=line.number,
+        separator_width=1,
+        explicit_continuation=bool(CONTINUED_RE.search(title)),
+        index_evidence=False,
+        separate_paragraph=True,
+    )
+
+
+def _flexray_headings(
+    document: StandardDocument, lines: tuple[_Line, ...], contents_pages: Iterable[tuple[int, str]],
+) -> tuple[tuple[DetectedHeading, ...], tuple[StructureDiagnostic, ...]]:
+    contents_pages = tuple(contents_pages)
+    contents = _flexray_contents(contents_pages)
+    contents_numbers = {number for number, _ in contents_pages}
+    body_numbers = {line.page.number for line in lines} - contents_numbers
+    detected = []
+    found = set()
+    # Bibliography entries are defined in the opening references clauses. The same
+    # token at the start of a line elsewhere may be an ordinary wrapped citation.
+    reference_titles = {"references", "flexray consortium documents", "non-consortium documents"}
+    in_references = False
+    is_epl = document.document_id.startswith("flexray-epl-")
+    for index, line in enumerate(lines):
+        if line.page.number not in body_numbers:
+            continue
+        if match := FLEXRAY_HEADING_RE.fullmatch(line.text):
+            label = _flexray_label(match)
+            key = label, line.page.number
+            if title := contents.get(key):
+                words = _clean_title(match.group("title") or "").casefold()
+                # The protocol specification puts chapter titles and some long
+                # section titles on a second line. Require the complete title.
+                folded = title.casefold()
+                for following in lines[index + 1:index + 3]:
+                    if words == folded or following.page != line.page or not folded.startswith(words):
+                        break
+                    words = _clean_title(f"{words} {following.text}").casefold()
+                if words == folded:
+                    detected.append(_flexray_heading(document, line, NodeKind.CLAUSE, label, title))
+                    found.add(key)
+                    in_references = folded in reference_titles
+                    continue
+        caption = FLEXRAY_CAPTION_RE.fullmatch(line.text)
+        if caption is None and is_epl:
+            caption = FLEXRAY_EPL_GLOSSARY_RE.fullmatch(line.text)
+        if caption is not None:
+            kind = NodeKind.TABLE if caption.group("kind") == "Table" else NodeKind.FIGURE
+            detected.append(_flexray_heading(
+                document, line, kind, caption.group("label"), _clean_title(caption.group("title")),
+            ))
+        elif in_references and (match := FLEXRAY_BIBLIOGRAPHY_RE.fullmatch(line.text)):
+            detected.append(_flexray_heading(
+                document, line, NodeKind.BIBLIOGRAPHY, match.group("label"), _clean_title(match.group("title")),
+            ))
+    diagnostics = tuple(
+        StructureDiagnostic(
+            code="contents-heading-not-found", severity=DiagnosticSeverity.WARNING,
+            message=f"contents section {label} has no matching heading on PDF page {number}: {title}",
+            document_id=document.document_id,
+        )
+        for (label, number), title in contents.items()
+        if number in body_numbers and (label, number) not in found
+    )
+    return tuple(detected), diagnostics
+
+
 def detect_heading_candidates(
     document: StandardDocument, pages: Iterable[tuple[int, str]]
 ) -> tuple[DetectedHeading, ...]:
     """Return permissively detected headings with source and page evidence."""
 
-    _, _, lines = _prepare_pages(document, pages)
+    _, page_records, lines = _prepare_pages(document, pages)
+    if document.document_id.startswith("flexray-"):
+        contents = ((page.number, page.text) for page in page_records if page.region == PageRegion.INDEX)
+        return _flexray_headings(document, lines, contents)[0]
     return tuple(
         detected
         for index in range(len(lines))
@@ -540,6 +666,7 @@ def analyze_structure(
     document: StandardDocument,
     pages: Iterable[tuple[int, str]],
     *,
+    contents_pages: Iterable[tuple[int, str]] | None = None,
     tiny_node_characters: int = 20,
     oversized_node_characters: int = 200_000,
 ) -> StructureAnalysis:
@@ -552,11 +679,19 @@ def analyze_structure(
 
     supplied = tuple(pages)
     text, page_records, lines = _prepare_pages(document, supplied)
-    detected = tuple(
-        item
-        for index in range(len(lines))
-        if (item := _candidate_from_line(document, lines, index)) is not None
-    )
+    diagnostics: list[StructureDiagnostic] = []
+    is_flexray = document.document_id.startswith("flexray-")
+    if is_flexray:
+        if contents_pages is None:
+            contents_pages = ((page.number, page.text) for page in page_records if page.region == PageRegion.INDEX)
+        detected, heading_diagnostics = _flexray_headings(document, lines, contents_pages)
+        diagnostics.extend(heading_diagnostics)
+    else:
+        detected = tuple(
+            item
+            for index in range(len(lines))
+            if (item := _candidate_from_line(document, lines, index)) is not None
+        )
     grouped: dict[tuple[NodeKind, str], list[int]] = defaultdict(list)
     for index, item in enumerate(detected):
         grouped[(item.candidate.kind, item.candidate.label)].append(index)
@@ -564,7 +699,6 @@ def analyze_structure(
     classifications: list[OccurrenceClassification | None] = [None] * len(detected)
     reasons: list[str | None] = [None] * len(detected)
     canonical_indexes: set[int] = set()
-    diagnostics: list[StructureDiagnostic] = []
 
     for (kind, label), indexes in grouped.items():
         if len(indexes) > 1:
@@ -582,7 +716,7 @@ def analyze_structure(
             if item.index_evidence:
                 classifications[index] = OccurrenceClassification.INDEX_ENTRY
                 continue
-            rejection = _local_rejection(item)
+            rejection = None if is_flexray and kind == NodeKind.CLAUSE else _local_rejection(item)
             if rejection is not None:
                 classifications[index] = OccurrenceClassification.REJECTED
                 reasons[index] = rejection

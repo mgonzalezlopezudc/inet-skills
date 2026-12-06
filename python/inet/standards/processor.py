@@ -29,7 +29,7 @@ except ImportError:
 DEFAULT_STANDARDS_DIR = Path("standards")
 DEFAULT_OUTPUT_DIR = DEFAULT_STANDARDS_DIR / "processed"
 EXTRACTOR_IMPLEMENTATION = "poppler-pdftotext"
-EXTRACTOR_VERSION = "4"
+EXTRACTOR_VERSION = "8"
 PDFTOTEXT_ARGS = ("-layout",)
 LICENSE_FOOTER_RE = re.compile(
     r"^\s*Authorized licensed use limited to: .* Downloaded on .* "
@@ -44,6 +44,8 @@ class DocumentProfile:
     revision: str
     kind: DocumentKind
     amends: tuple[str, ...] = ()
+    cover_title: str | None = None
+    contents_end_page: int | None = None
 
 
 # Reviewed identity contracts. Supporting PDFs are deliberately not auto-ingested
@@ -85,6 +87,30 @@ DOCUMENT_PROFILES = {
         title="ETSI TS 103 836-4-2 V2.1.1",
         revision="2.1.1",
         kind=DocumentKind.BASE_STANDARD,
+    ),
+    "flexray-protocol-3.0.1.pdf": DocumentProfile(
+        document_id="flexray-protocol-3.0.1",
+        title="FlexRay Communications System Protocol Specification",
+        revision="3.0.1",
+        kind=DocumentKind.BASE_STANDARD,
+        cover_title="Protocol Specification",
+        contents_end_page=11,
+    ),
+    "flexray-epl-3.0.1.pdf": DocumentProfile(
+        document_id="flexray-epl-3.0.1",
+        title="FlexRay Communications System Electrical Physical Layer Specification",
+        revision="3.0.1",
+        kind=DocumentKind.BASE_STANDARD,
+        cover_title="Electrical Physical Layer Specification",
+        contents_end_page=8,
+    ),
+    "flexray-protocol-conformance-3.0.1.pdf": DocumentProfile(
+        document_id="flexray-protocol-conformance-3.0.1",
+        title="FlexRay Communications System Protocol Conformance Test Specification",
+        revision="3.0.1",
+        kind=DocumentKind.SUPPORTING_DOCUMENT,
+        cover_title="Protocol Conformance Test Specification",
+        contents_end_page=12,
     ),
 }
 
@@ -211,28 +237,49 @@ def split_pages(text: str) -> list[str]:
     return pages
 
 
-def separate_reference_footnotes(pdf_path: Path, page_number: int, text: str) -> str:
-    """Separate a raised footnote from a clause number with PDF coordinate evidence."""
+def separate_reference_footnotes(
+    pdf_path: Path, page_number: int, text: str, *,
+    include_caption_labels: bool = False, following_page: str = "",
+) -> str:
+    """Separate a raised footnote from a reference label with PDF coordinate evidence."""
 
-    footer = "\n".join(text.splitlines()[-25:])
-    notes = set(re.findall(
-        r"^[ \t]*(\d{1,3})(?:[ \t]*\n[ \t]*|[ \t]+|(?=[A-Z]))(?=[A-Z])",
-        footer, re.MULTILINE,
-    ))
-    if not any(
+    notes = {
+        note
+        for page in (text, following_page)
+        for note in re.findall(
+            r"^[ \t]*(\d{1,3})(?:[ \t]*\n[ \t]*|[ \t]+|(?=[A-Z]))(?=[A-Z])",
+            "\n".join(page.splitlines()[-25:]), re.MULTILINE,
+        )
+    }
+    has_joined_clause = any(
         match.group(1) in notes
         for match in re.finditer(r"\b\d{1,2}(?:\.\d+)*\.(\d{1,3})\b", text)
-    ):
+    )
+    has_joined_caption = include_caption_labels and any(
+        label.endswith(note) and len(label) > len(note)
+        for label in re.findall(
+            r"\b(?:Figure|Table)\s+(?:[A-Z]{1,2}|\d{1,2})-(?:[ \t]*\n[ \t]*)?(\d+)\b", text,
+        )
+        for note in notes
+    )
+    if not (has_joined_clause or has_joined_caption):
         return text
     completed = run_command([
         "pdftotext", "-bbox-layout", "-f", str(page_number), "-l", str(page_number),
         str(pdf_path), "-",
     ])
     words = tuple(ET.fromstring(completed.stdout).iter("{http://www.w3.org/1999/xhtml}word"))
-    for left, right in zip(words, words[1:]):
+    for position, (left, right) in enumerate(zip(words, words[1:])):
         if not left.text or right.text not in notes:
             continue
-        if not re.search(r"\b\d{1,2}(?:\.\d+)*\.$", left.text):
+        clause = re.search(r"\b\d{1,2}(?:\.\d+)*\.$", left.text)
+        caption = include_caption_labels and re.fullmatch(r"(?:[A-Z]{1,2}|\d{1,2})-\d+[A-Za-z]?", left.text)
+        wrapped_prefix = None
+        if include_caption_labels and position >= 2 and words[position - 2].text in {"Figure", "Table"}:
+            prefix = words[position - 1].text or ""
+            if re.fullmatch(r"(?:[A-Z]{1,2}|\d{1,2})-", prefix) and left.text.isdigit():
+                wrapped_prefix = prefix
+        if not (clause or caption or wrapped_prefix):
             continue
         left_height = float(left.attrib["yMax"]) - float(left.attrib["yMin"])
         right_height = float(right.attrib["yMax"]) - float(right.attrib["yMin"])
@@ -243,7 +290,15 @@ def separate_reference_footnotes(pdf_path: Path, page_number: int, text: str) ->
         ):
             continue
         joined = left.text + right.text
-        if text.count(joined) == 1:
+        if wrapped_prefix:
+            matches = tuple(re.finditer(
+                rf"\b(?:Figure|Table)[ \t]+{re.escape(wrapped_prefix)}[ \t]*\n[ \t]*{re.escape(joined)}(?!\w)",
+                text,
+            ))
+            if len(matches) == 1:
+                footnote_start = matches[0].end() - len(right.text)
+                text = text[:footnote_start] + " " + text[footnote_start:]
+        elif text.count(joined) == 1:
             text = text.replace(joined, left.text + " " + right.text)
     return text
 
@@ -251,7 +306,9 @@ def separate_reference_footnotes(pdf_path: Path, page_number: int, text: str) ->
 def extract_pdf_pages(
     pdf_path: Path, pages: tuple[int, ...] | None, pdf_page_count: int
 ) -> list[tuple[int, str]]:
-    is_etsi = profile_for_pdf(pdf_path).document_id.startswith("etsi-")
+    document_id = profile_for_pdf(pdf_path).document_id
+    is_etsi = document_id.startswith("etsi-")
+    is_flexray = document_id.startswith("flexray-")
     page_numbers = pages or tuple(range(1, pdf_page_count + 1))
     if page_numbers and page_numbers[-1] > pdf_page_count:
         raise ValueError(
@@ -259,6 +316,9 @@ def extract_pdf_pages(
         )
     extracted: list[tuple[int, str]] = []
     for start, end in contiguous_ranges(page_numbers):
+        # A FlexRay footnote can be printed after the source page. Read one
+        # extra page for context when the selection ends before the PDF does.
+        extraction_end = min(end + 1, pdf_page_count) if is_flexray else end
         completed = run_command(
             [
                 "pdftotext",
@@ -266,7 +326,7 @@ def extract_pdf_pages(
                 "-f",
                 str(start),
                 "-l",
-                str(end),
+                str(extraction_end),
                 str(pdf_path),
                 "-",
             ]
@@ -274,13 +334,14 @@ def extract_pdf_pages(
         segment_pages = split_pages(
             completed.stdout.decode("utf-8", errors="replace")
         )
-        expected_numbers = list(range(start, end + 1))
-        if len(segment_pages) != len(expected_numbers):
+        expected_count = extraction_end - start + 1
+        if len(segment_pages) != expected_count:
             raise RuntimeError(
                 f"{pdf_path.name}: extracted {len(segment_pages)} pages for PDF range "
-                f"{start}-{end}, expected {len(expected_numbers)}"
+                f"{start}-{extraction_end}, expected {expected_count}"
             )
-        for number, text in zip(expected_numbers, segment_pages):
+        for page_index, number in enumerate(range(start, end + 1)):
+            text = segment_pages[page_index]
             if is_etsi:
                 # Remove running headers and footers while preserving body alignment.
                 lines = text.splitlines()
@@ -288,6 +349,21 @@ def extract_pdf_pages(
                     line.rstrip() for line in lines
                     if not re.fullmatch(r"\s*(?:\d+\s+ETSI (?:EN|TS) .+|ETSI)\s*", line)
                 ).strip("\n")
+            elif is_flexray:
+                # Preserve line layout and physical page numbering for the contents map.
+                text = "\n".join(
+                    line.rstrip() for line in text.splitlines()
+                    if not re.fullmatch(
+                        r"\s*FlexRay (?:Protocol(?: Conformance Test)?|Electrical Physical Layer)"
+                        r" Specification(?:\s{2,}.*)?\s*"
+                        r"|\s*Version 3\.0\.1\s+October 2010\s+Page \d+ of \d+\s*",
+                        line,
+                    )
+                ).strip("\n")
+                following_page = segment_pages[page_index + 1] if page_index + 1 < len(segment_pages) else ""
+                text = separate_reference_footnotes(
+                    pdf_path, number, text, include_caption_labels=True, following_page=following_page,
+                )
             else:
                 text = separate_reference_footnotes(pdf_path, number, clean_page_text(text))
             extracted.append((number, text))
@@ -327,9 +403,14 @@ def expected_document(
         raise ValueError(
             f"requested PDF page {requested_pages[-1]} exceeds {path.name}'s {page_count} pages"
         )
+    if profile.cover_title:
+        cover = extract_pdf_pages(path, (1,), page_count)[0][1]
+        expected_cover = f"FlexRay Communications System {profile.cover_title} Version {profile.revision}"
+        if " ".join(cover.split()) != expected_cover:
+            raise ValueError(f"{path.name}: PDF cover does not match {profile.title} v{profile.revision}")
     return StandardDocument(
         document_id=profile.document_id,
-        title=information.get("Title") or profile.title,
+        title=profile.title if profile.cover_title else information.get("Title") or profile.title,
         revision=profile.revision,
         kind=profile.kind,
         source_path=str(path.resolve()),
@@ -416,7 +497,17 @@ def build(
             pages = extract_pdf_pages(
                 path, document.extracted_pdf_pages, document.pdf_page_count
             )
-            analyses[document.document_id] = analyze_structure(document, pages)
+            contents_end = profile_for_pdf(path).contents_end_page
+            if contents_end is None:
+                analysis = analyze_structure(document, pages)
+            else:
+                contents_numbers = tuple(range(3, contents_end + 1))
+                contents = [(number, text) for number, text in pages if number in contents_numbers]
+                if len(contents) != len(contents_numbers):
+                    # The contents guide a partial extraction without being included in it.
+                    contents = extract_pdf_pages(path, contents_numbers, document.pdf_page_count)
+                analysis = analyze_structure(document, pages, contents_pages=contents)
+            analyses[document.document_id] = analysis
             pages_by_document[document.document_id] = pages
         analyses, references_by_document = analyze_semantics(analyses)
         for document in documents:

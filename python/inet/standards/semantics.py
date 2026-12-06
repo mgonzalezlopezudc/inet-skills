@@ -6,7 +6,7 @@ import hashlib
 import re
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from typing import Mapping
+from typing import Iterable, Mapping
 
 try:
     from .model import (
@@ -16,6 +16,7 @@ try:
         SourceSpan,
         StandardNode,
         normalize_node_label,
+        reference_display_text,
     )
     from .structure import (
         DiagnosticSeverity,
@@ -30,6 +31,7 @@ except ImportError:
         SourceSpan,
         StandardNode,
         normalize_node_label,
+        reference_display_text,
     )
     from structure import (
         DiagnosticSeverity,
@@ -55,6 +57,60 @@ EXPLICIT_FIGURE_RE = re.compile(
 EXPLICIT_ANNEX_RE = re.compile(
     r"\b[Aa][Nn][Nn][Ee][Xx][ \t]+(?P<label>[A-Z]{1,2}(?:\.\d+)*)(?!\w|\.\d)",
 )
+FLEXRAY_CLAUSE_LABEL = r"(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)(?!\w|\.\d)"
+FLEXRAY_REFERENCE_OBJECT_LABEL = r"(?:[A-Z0-9]+-(?:[ \t]*\n[ \t]*)?)?\d+[A-Za-z]?(?!\w|\.\d|-\s*\d)"
+FLEXRAY_REFERENCE_PATTERNS = tuple(
+    (re.compile(rf"\b(?P<kind>{kind})\s+(?P<label>{label})", re.IGNORECASE),
+     re.compile(label, re.IGNORECASE), target_kind)
+    for kind, label, target_kind in (
+        (r"sections?|chapters?|appendix|clauses?", FLEXRAY_CLAUSE_LABEL, NodeKind.CLAUSE),
+        (r"tables?", FLEXRAY_REFERENCE_OBJECT_LABEL, NodeKind.TABLE),
+        (r"figures?|figs?\.", FLEXRAY_REFERENCE_OBJECT_LABEL, NodeKind.FIGURE),
+    )
+)
+FLEXRAY_LIST_SEPARATOR_RE = re.compile(
+    r"[ \t]*,[ \t\n]*(?:and[ \t\n]+)?|(?P<conjunction>\.?[ \t\n]+and[ \t\n]+)|[ \t\n]+(?:to|through)[ \t\n]+",
+    re.IGNORECASE,
+)
+FLEXRAY_DOCUMENT_IDS = {
+    "PS10": "flexray-protocol-3.0.1",
+    "EPL10": "flexray-epl-3.0.1",
+    "PCTS10": "flexray-protocol-conformance-3.0.1",
+    "EPLAN10": None,
+    "PLCT10": None,
+}
+FLEXRAY_CITATION = r"\[(?P<citation>" + "|".join(FLEXRAY_DOCUMENT_IDS) + r")\]"
+FLEXRAY_CITATION_RE = re.compile(FLEXRAY_CITATION)
+FLEXRAY_BEFORE_RE = re.compile(
+    rf"{FLEXRAY_CITATION}(?:[ \t]*[,:(]?[ \t]*|\s+describes\s+in\s+its\s+)\Z",
+    re.IGNORECASE,
+)
+FLEXRAY_TITLE_CITATIONS = {
+    "protocol specification": "PS10",
+    "electrical physical layer specification": "EPL10",
+    "protocol conformance test specification": "PCTS10",
+    "electrical physical layer application notes": "EPLAN10",
+    "electrical physical layer conformance test specification": "PLCT10",
+}
+FLEXRAY_TITLES = "|".join(r"\s+".join(title.split()) for title in FLEXRAY_TITLE_CITATIONS)
+FLEXRAY_AFTER_RE = re.compile(
+    rf"^\s+(?:(?:of|in)\s+)?"
+    rf"(?:(?:the\s+)?(?:FlexRay(?:\s+Communications\s+System)?\s+)?"
+    rf"(?P<title>{FLEXRAY_TITLES})(?:\s+Version\s+3\.0\.1)?\s+)?"
+    rf"\(?{FLEXRAY_CITATION}",
+    re.IGNORECASE,
+)
+FLEXRAY_CELL_CITATION_RE = re.compile(
+    rf"^[ \t]+(?:in|of)[ \t]{{3,}}\S[^\n]*\n(?P<indent>[ \t]+){FLEXRAY_CITATION}",
+    re.IGNORECASE,
+)
+FLEXRAY_COLUMN_GAP_RE = re.compile(r"[ \t]{3,}")
+FLEXRAY_PS_REFERENCE_HEADER_RE = re.compile(
+    r"(?:^|(?<=\f))[ \t]*PS3\.0\.1[ \t]*\n(?P<header>Parameter[ \t]+(?P<ref>ref\.)[ \t]+"
+    r"(?P<next_column>Earliest visible)[ \t]+Max\. delay in CHI[ \t]+Remarks)[ \t]*$",
+    re.MULTILINE,
+)
+FLEXRAY_TABLE_CLAUSE_RE = re.compile(r"(?<!\S)\d+(?:\.\d+)+(?!\S)")
 ETSI_OBJECT_LABEL = r"(?:[A-Z]\.)?\d+(?:-\d+[A-Za-z]?)?(?!\w|[.-]\d)"
 ETSI_TABLE_RE = re.compile(rf"\bTable\s+(?P<label>{ETSI_OBJECT_LABEL})", re.IGNORECASE)
 ETSI_FIGURE_RE = re.compile(rf"\bFigure\s+(?P<label>{ETSI_OBJECT_LABEL})", re.IGNORECASE)
@@ -136,6 +192,7 @@ class _ReferenceCandidate:
     end: int
     unsafe_reason: str | None = None
     etsi_designation: tuple[str, str | None] | None = None
+    flexray_citation: str | None = None
 
 
 def _etsi_identity(designation: re.Match) -> tuple[str, str | None]:
@@ -326,6 +383,120 @@ def _unsafe_reference_reason(
     return None
 
 
+def _flexray_citation_after(text: str, start: int, end: int) -> re.Match | None:
+    after = FLEXRAY_AFTER_RE.match(text[end:])
+    if after:
+        return after
+
+    # Poppler lays out an entire table row before the next line of a cell.
+    # Accept a wrapped qualifier when it resumes at the source cell's column.
+    cell_citation = FLEXRAY_CELL_CITATION_RE.match(text[end:])
+    if not cell_citation or "\n" in text[start:end]:
+        return None
+    line_start = max(text.rfind("\n", 0, start), text.rfind("\f", 0, start)) + 1
+    column_gaps = tuple(FLEXRAY_COLUMN_GAP_RE.finditer(text, line_start, start))
+    if column_gaps and column_gaps[-1].end() - line_start == len(cell_citation.group("indent")):
+        return cell_citation
+    return None
+
+
+def _flexray_table_references(text: str, offset: int) -> Iterable[_ReferenceCandidate]:
+    # PCTS10 labels the protocol-reference column of its CHI delay table on
+    # each page. Match that header before reading clause numbers in its rows.
+    for header in FLEXRAY_PS_REFERENCE_HEADER_RE.finditer(text):
+        header_start = header.start("header")
+        reference_column = header.start("ref") - header_start
+        next_column = header.start("next_column") - header_start
+        row_offset = header.end() + 1
+        for line in text[row_offset:].split("\f", 1)[0].split("\n"):
+            if not line.strip():
+                break
+            for label in FLEXRAY_TABLE_CLAUSE_RE.finditer(line):
+                if label.start() < reference_column + len("ref.") and reference_column < label.end() <= next_column:
+                    yield _ReferenceCandidate(
+                        raw_text=label.group(), target_kind=NodeKind.CLAUSE, target_label=label.group(),
+                        start=offset + row_offset + label.start(), end=offset + row_offset + label.end(),
+                        flexray_citation="PS10",
+                    )
+            row_offset += len(line) + 1
+
+
+def _flexray_references(
+    analysis: StructureAnalysis, node: StandardNode, text: str, offset: int,
+) -> Iterable[_ReferenceCandidate]:
+    explicit = {
+        match.start(): (match, label_pattern, target_kind)
+        for pattern, label_pattern, target_kind in FLEXRAY_REFERENCE_PATTERNS
+        for match in pattern.finditer(text)
+    }
+    qualified_citations = set()
+    covered_end = 0
+    for start, (match, label_pattern, target_kind) in sorted(explicit.items()):
+        if start < covered_end:
+            continue
+        first_label = normalize_node_label("".join(match.group("label").split()))
+        if not start and node.kind == target_kind and node.label.casefold() == first_label.casefold():
+            continue
+
+        labels = [(match.start(), match.end(), first_label, target_kind)]
+        while separator := FLEXRAY_LIST_SEPARATOR_RE.match(text, labels[-1][1]):
+            next_start = separator.end()
+            if next_start in explicit:
+                match, label_pattern, target_kind = explicit[next_start]
+                additional = match
+                raw_label = match.group("label")
+            else:
+                plural = match.group("kind").lower().rstrip(".").endswith("s")
+                if not (plural or (target_kind == NodeKind.CLAUSE and separator.group("conjunction"))):
+                    break
+                additional = label_pattern.match(text, next_start)
+                if additional is None:
+                    break
+                raw_label = additional.group()
+            label = normalize_node_label("".join(raw_label.split()))
+            labels.append((additional.start(), additional.end(), label, target_kind))
+
+        before_start = max(0, start - 40)
+        covered_end = labels[-1][1]
+        before = FLEXRAY_BEFORE_RE.search(text[before_start:start])
+        after = _flexray_citation_after(text, start, covered_end)
+        citation = None
+        qualifier_error = None
+        if before or after:
+            citation = (after or before).group("citation").upper()
+            if before:
+                qualified_citations.add(before_start + before.start("citation") - 1)
+            if after:
+                qualified_citations.add(covered_end + after.start("citation") - 1)
+            if before and after and before.group("citation").upper() != citation:
+                citation = None
+                qualifier_error = "conflicting FlexRay document citations"
+            elif after and (title := after.groupdict().get("title")):
+                if FLEXRAY_TITLE_CITATIONS[" ".join(title.lower().split())] != citation:
+                    citation = None
+                    qualifier_error = "FlexRay document title disagrees with its citation"
+
+        for label_start, label_end, label, kind in labels:
+            yield _ReferenceCandidate(
+                raw_text=reference_display_text(analysis.document.document_id, text[label_start:label_end]),
+                target_kind=kind, target_label=label, start=offset + label_start, end=offset + label_end,
+                unsafe_reason=qualifier_error or _unsafe_reference_reason(
+                    analysis, offset + label_start, offset + label_end, kind, label,
+                ),
+                flexray_citation=citation,
+            )
+
+    for citation in FLEXRAY_CITATION_RE.finditer(text):
+        if citation.start() in qualified_citations:
+            continue
+        label = citation.group("citation")
+        yield _ReferenceCandidate(
+            raw_text=citation.group(), target_kind=NodeKind.BIBLIOGRAPHY, target_label=label,
+            start=offset + citation.start(), end=offset + citation.end(),
+            unsafe_reason=None if FLEXRAY_DOCUMENT_IDS[label] else f"{label} is outside the indexed document set",
+        )
+
+
 def _reference_candidates(
     analysis: StructureAnalysis,
     node: StandardNode,
@@ -339,6 +510,7 @@ def _reference_candidates(
         (EXPLICIT_ANNEX_RE, NodeKind.CLAUSE),
     )
     is_etsi = analysis.document.document_id.startswith("etsi-")
+    is_flexray = analysis.document.document_id.startswith("flexray-")
     if is_etsi:
         explicit_patterns = (
             (ETSI_CLAUSE_RE, NodeKind.CLAUSE),
@@ -348,8 +520,14 @@ def _reference_candidates(
             (ETSI_EQUATION_RE, NodeKind.EQUATION),
             (ETSI_BIBLIOGRAPHY_RE, NodeKind.BIBLIOGRAPHY),
         )
+    elif is_flexray:
+        explicit_patterns = ()
     for node_span in node.source_spans:
         text = analysis.text[node_span.start_offset : node_span.end_offset]
+        if is_flexray:
+            candidates.extend(_flexray_references(analysis, node, text, node_span.start_offset))
+            if analysis.document.document_id == FLEXRAY_DOCUMENT_IDS["PCTS10"]:
+                candidates.extend(_flexray_table_references(text, node_span.start_offset))
         for pattern, target_kind in explicit_patterns:
             for match in pattern.finditer(text):
                 target_label = normalize_node_label(match.group("label"))
@@ -392,7 +570,7 @@ def _reference_candidates(
                             unsafe_reason = "object reference is qualified by a bibliography entry"
                 candidates.append(
                     _ReferenceCandidate(
-                        raw_text=" ".join(match.group().split()) if is_etsi else match.group(),
+                        raw_text=reference_display_text(analysis.document.document_id, match.group()),
                         target_kind=target_kind,
                         target_label=target_label,
                         start=absolute_start,
@@ -439,7 +617,9 @@ def _resolve_reference(
 ) -> CrossReference:
     label_key = candidate.target_label.casefold()
     global_candidates = ()
-    if candidate.target_kind not in {NodeKind.BIBLIOGRAPHY, NodeKind.EQUATION}:
+    if not analysis.document.document_id.startswith("flexray-") and candidate.target_kind not in {
+        NodeKind.BIBLIOGRAPHY, NodeKind.EQUATION,
+    }:
         global_candidates = global_catalog.get((candidate.target_kind, label_key), ())
     common = {
         "source_node_id": source_node.node_id,
@@ -476,6 +656,15 @@ def _resolve_reference(
         return CrossReference(
             **common, status=ReferenceStatus.UNRESOLVED,
             reason=f"cited ETSI edition or canonical target for {designation} is absent from the corpus",
+        )
+    if candidate.flexray_citation is not None:
+        document_id = FLEXRAY_DOCUMENT_IDS[candidate.flexray_citation]
+        target = catalog.get((document_id, candidate.target_kind, label_key)) if document_id else None
+        if target is not None:
+            return CrossReference(**common, status=ReferenceStatus.RESOLVED, target_node_id=target)
+        return CrossReference(
+            **common, status=ReferenceStatus.UNRESOLVED,
+            reason=f"cited FlexRay document or canonical target for [{candidate.flexray_citation}] is absent from the corpus",
         )
     if candidate.unsafe_reason is not None:
         return CrossReference(
@@ -558,7 +747,7 @@ def analyze_semantics(
             if key in catalog:
                 raise ValueError(f"duplicate canonical node after semantics: {node.node_id}")
             catalog[key] = node.node_id
-            if node.kind != NodeKind.DEFINITION:
+            if node.kind != NodeKind.DEFINITION and not node.document_id.startswith("flexray-"):
                 global_targets[(node.kind, node.label.casefold())].append(node.node_id)
     global_catalog = {
         key: tuple(sorted(node_ids)) for key, node_ids in global_targets.items()

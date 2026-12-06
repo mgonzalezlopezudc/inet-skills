@@ -90,6 +90,13 @@ def normalize_node_label(label: str) -> str:
     return " ".join(label.split())
 
 
+def reference_display_text(document_id: str, source_text: str) -> str:
+    # These document layouts permit references broken across PDF lines.
+    if document_id.startswith(("etsi-", "flexray-")):
+        return " ".join(source_text.split())
+    return source_text
+
+
 def canonical_node_id(document_id: str, kind: NodeKind, label: str) -> str:
     document_id = validate_document_id(document_id)
     if not isinstance(kind, NodeKind):

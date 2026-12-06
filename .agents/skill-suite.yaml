@@ -46,6 +46,7 @@ profiles:
     skills: []
   core:
     skills:
+      - flexray-standards
       - ieee-standards
       - inet-agent-orchestration
       - inet-architectural-requirements
@@ -141,7 +142,7 @@ skills:
     checkout_requirements:
       required: []
       optional: [standards]
-    deployment_files:
+    deployment_files: &standards_processor_files
       - bin/inet_process_standards
       - python/inet/standards/corpus.py
       - python/inet/standards/index.py
@@ -150,6 +151,18 @@ skills:
       - python/inet/standards/processor.py
       - python/inet/standards/semantics.py
       - python/inet/standards/structure.py
+
+  flexray-standards:
+    metadata:
+      display_name: FlexRay Standards
+      short_description: Find FlexRay v3.0.1 clauses, figures and test cases
+      default_prompt: Use $flexray-standards to find the FlexRay v3.0.1 requirements or conformance case and cite the source PDF page.
+    dependencies: []
+    required_tools: [inet_process_standards]
+    checkout_requirements:
+      required: []
+      optional: [standards]
+    deployment_files: *standards_processor_files
 
   inet-80211-packet-debugging:
     metadata:
