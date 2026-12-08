@@ -20,6 +20,7 @@ try:
     )
     from .structure import (
         DiagnosticSeverity,
+        ITU_SECTION_NUMBER,
         StructureAnalysis,
         StructureDiagnostic,
     )
@@ -35,6 +36,7 @@ except ImportError:
     )
     from structure import (
         DiagnosticSeverity,
+        ITU_SECTION_NUMBER,
         StructureAnalysis,
         StructureDiagnostic,
     )
@@ -57,6 +59,21 @@ EXPLICIT_FIGURE_RE = re.compile(
 EXPLICIT_ANNEX_RE = re.compile(
     r"\b[Aa][Nn][Nn][Ee][Xx][ \t]+(?P<label>[A-Z]{1,2}(?:\.\d+)*)(?!\w|\.\d)",
 )
+ITU_CLAUSE_REFERENCE_RE = re.compile(rf"(?<![\w.-])(A[1-8]-[ \t\n]*{ITU_SECTION_NUMBER})(?!\w|\.\d)")
+ITU_SHORT_CLAUSE_RE = re.compile(r"§+[ \t\n]*(\d+(?:\.[ \t]*\d+)+)(?!\w|\.\d)")
+ITU_OBJECT_NUMBER = r"\d{1,3}(?!\w|[.-]\d)"
+ITU_OBJECT_REFERENCE_RE = re.compile(
+    rf"\b(?P<name>annex(?:es)?|tables?|figures?|figs?\.?)[ \t\n]+"
+    rf"(?:(?P<prefixed>A[1-8]-[ \t\n]*{ITU_SECTION_NUMBER})(?!\w|\.\d)|(?P<number>{ITU_OBJECT_NUMBER}))",
+    re.IGNORECASE,
+)
+ITU_OBJECT_LIST_RE = re.compile(
+    rf"(?:[ \t]*,[ \t\n]*(?:and[ \t\n]+)?|[ \t\n]+(?:and|(?P<range>to|through))[ \t\n]+)"
+    rf"(?P<number>{ITU_OBJECT_NUMBER})", re.IGNORECASE,
+)
+ITU_RECOMMENDATION = r"(?:Rec(?:ommendation)?\.?\s+)?ITU-R\s+M\.\d+(?:-\d+)?"
+ITU_QUALIFIER_BEFORE_RE = re.compile(rf"({ITU_RECOMMENDATION}|COMSAR\.\S+(?:\s+\d+)?)\s*[,:(]?\s*(?:§+\s*)?$", re.IGNORECASE)
+ITU_QUALIFIER_AFTER_RE = re.compile(rf"^\s+(?:of|in)\s+({ITU_RECOMMENDATION})", re.IGNORECASE)
 FLEXRAY_CLAUSE_LABEL = r"(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)(?!\w|\.\d)"
 FLEXRAY_REFERENCE_OBJECT_LABEL = r"(?:[A-Z0-9]+-(?:[ \t]*\n[ \t]*)?)?\d+[A-Za-z]?(?!\w|\.\d|-\s*\d)"
 FLEXRAY_REFERENCE_PATTERNS = tuple(
@@ -193,6 +210,7 @@ class _ReferenceCandidate:
     unsafe_reason: str | None = None
     etsi_designation: tuple[str, str | None] | None = None
     flexray_citation: str | None = None
+    range_implied: bool = False
 
 
 def _etsi_identity(designation: re.Match) -> tuple[str, str | None]:
@@ -497,6 +515,84 @@ def _flexray_references(
         )
 
 
+def _itu_references(
+    analysis: StructureAnalysis, node: StandardNode, text: str, offset: int,
+) -> Iterable[_ReferenceCandidate]:
+    def candidate(
+        start: int, end: int, kind: NodeKind, label: str,
+        *, series: tuple[int, int] | None = None, external_label: str | None = None,
+        range_implied: bool = False,
+    ) -> _ReferenceCandidate:
+        first, last = series or (start, end)
+        before = text[max(0, first - 80):first]
+        after = text[last:last + 80]
+        qualifier = ITU_QUALIFIER_BEFORE_RE.search(before) or ITU_QUALIFIER_AFTER_RE.match(after)
+        reason = _unsafe_reference_reason(analysis, offset + first, offset + last, kind, label)
+        if qualifier and not re.search(r"\bM\.1371-6$", qualifier.group(1), re.IGNORECASE):
+            reason = "reference is qualified by an external standards document"
+        return _ReferenceCandidate(
+            raw_text=reference_display_text(analysis.document.document_id, text[start:end]),
+            target_kind=kind, target_label=external_label if reason and external_label else label,
+            start=offset + start, end=offset + end, unsafe_reason=reason,
+            range_implied=range_implied,
+        )
+
+    object_matches = tuple(ITU_OBJECT_REFERENCE_RE.finditer(text))
+    prefixed_object_starts = {
+        match.start("prefixed") for match in object_matches if match.group("prefixed")
+    }
+    for match in ITU_CLAUSE_REFERENCE_RE.finditer(text):
+        if match.start() in prefixed_object_starts:
+            continue
+        label = "".join(match.group().split())
+        if match.start() == 0 and node.kind == NodeKind.CLAUSE and node.label == label:
+            continue
+        yield candidate(match.start(), match.end(), NodeKind.CLAUSE, label)
+
+    # Table 42 labels its numeric section column as references to Annex 7.
+    # Elsewhere abbreviated section numbers take the enclosing annex.
+    section_label = (
+        node.label if node.kind == NodeKind.CLAUSE else (node.parent_id or "").rsplit(":", 1)[-1]
+    )
+    annex_match = re.match(r"A[1-8](?=-|$)", section_label)
+    annex = "A7" if node.kind == NodeKind.TABLE and node.label == "42" else (
+        annex_match.group() if annex_match else None
+    )
+    for match in ITU_SHORT_CLAUSE_RE.finditer(text):
+        number = "".join(match.group(1).split())
+        label = f"{annex}-{number}" if annex else number
+        yield candidate(match.start(), match.end(), NodeKind.CLAUSE, label, external_label=number)
+
+    for match in object_matches:
+        name = match.group("name").lower().rstrip(".")
+        kind = NodeKind.CLAUSE if name.startswith("annex") else (
+            NodeKind.TABLE if name.startswith("table") else NodeKind.FIGURE
+        )
+        if prefixed := match.group("prefixed"):
+            label = "".join(prefixed.split()).upper()
+            yield candidate(match.start(), match.end(), kind, label)
+            continue
+        prefix = "A" if kind == NodeKind.CLAUSE else ""
+        items = [match]
+        if name.endswith("s"):
+            while following := ITU_OBJECT_LIST_RE.match(text, items[-1].end()):
+                items.append(following)
+        series = match.start(), items[-1].end()
+        for first, last in zip(items, items[1:]):
+            if last.group("range"):
+                for number in range(int(first.group("number")) + 1, int(last.group("number"))):
+                    yield candidate(
+                        first.start(), last.end(), kind, prefix + str(number),
+                        series=series, range_implied=True,
+                    )
+        for item in items:
+            label = prefix + item.group("number")
+            start = item.start() if item is match else item.start("number")
+            if start == 0 and node.kind == kind and node.label == label:
+                continue
+            yield candidate(start, item.end(), kind, label, series=series)
+
+
 def _reference_candidates(
     analysis: StructureAnalysis,
     node: StandardNode,
@@ -511,6 +607,13 @@ def _reference_candidates(
     )
     is_etsi = analysis.document.document_id.startswith("etsi-")
     is_flexray = analysis.document.document_id.startswith("flexray-")
+    if analysis.document.document_id.startswith("itu-r-"):
+        return tuple(sorted(
+            (reference for span in node.source_spans for reference in _itu_references(
+                analysis, node, analysis.text[span.start_offset:span.end_offset], span.start_offset,
+            )),
+            key=lambda reference: (reference.start, reference.end),
+        ))
     if is_etsi:
         explicit_patterns = (
             (ETSI_CLAUSE_RE, NodeKind.CLAUSE),
@@ -617,7 +720,7 @@ def _resolve_reference(
 ) -> CrossReference:
     label_key = candidate.target_label.casefold()
     global_candidates = ()
-    if not analysis.document.document_id.startswith("flexray-") and candidate.target_kind not in {
+    if not analysis.document.document_id.startswith(("flexray-", "itu-r-")) and candidate.target_kind not in {
         NodeKind.BIBLIOGRAPHY, NodeKind.EQUATION,
     }:
         global_candidates = global_catalog.get((candidate.target_kind, label_key), ())
@@ -629,6 +732,7 @@ def _resolve_reference(
         ),
         "target_kind": candidate.target_kind,
         "target_label": candidate.target_label,
+        "range_implied": candidate.range_implied,
     }
     if candidate.etsi_designation is not None:
         designation, version = candidate.etsi_designation
@@ -747,7 +851,7 @@ def analyze_semantics(
             if key in catalog:
                 raise ValueError(f"duplicate canonical node after semantics: {node.node_id}")
             catalog[key] = node.node_id
-            if node.kind != NodeKind.DEFINITION and not node.document_id.startswith("flexray-"):
+            if node.kind != NodeKind.DEFINITION and not node.document_id.startswith(("flexray-", "itu-r-")):
                 global_targets[(node.kind, node.label.casefold())].append(node.node_id)
     global_catalog = {
         key: tuple(sorted(node_ids)) for key, node_ids in global_targets.items()
@@ -802,8 +906,26 @@ def analyze_semantics(
                 reference.source_span.end_offset,
             )
         )
+        nodes = analysis.nodes
+        if document_id.startswith("itu-r-"):
+            # Include direct tables and figures in clause lookup. References
+            # were derived from the disjoint spans above, so each citation
+            # keeps its original owner and source locator.
+            object_spans: dict[str, list[SourceSpan]] = defaultdict(list)
+            for node in nodes:
+                if node.parent_id and node.kind in (NodeKind.TABLE, NodeKind.FIGURE):
+                    object_spans[node.parent_id].extend(node.source_spans)
+            nodes = tuple(
+                replace(node, source_spans=tuple(sorted(
+                    (*node.source_spans, *object_spans[node.node_id]),
+                    key=lambda span: span.start_offset,
+                )))
+                if node.node_id in object_spans else node
+                for node in nodes
+            )
         augmented[document_id] = replace(
             analysis,
+            nodes=nodes,
             diagnostics=tuple(diagnostics),
         )
         references_by_document[document_id] = tuple(references)

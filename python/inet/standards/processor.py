@@ -8,6 +8,7 @@ import re
 import sqlite3
 import subprocess
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,10 +31,19 @@ DEFAULT_STANDARDS_DIR = Path("standards")
 DEFAULT_OUTPUT_DIR = DEFAULT_STANDARDS_DIR / "processed"
 EXTRACTOR_IMPLEMENTATION = "poppler-pdftotext"
 EXTRACTOR_VERSION = "8"
+ITU_EXTRACTOR_VERSION = "8+itu-r.4"
 PDFTOTEXT_ARGS = ("-layout",)
 LICENSE_FOOTER_RE = re.compile(
     r"^\s*Authorized licensed use limited to: .* Downloaded on .* "
     r"IEEE Xplore\. Restrictions apply\.\s*$"
+)
+ITU_SYMBOLS = str.maketrans({
+    "\uf03c": "<", "\uf03e": ">", "\uf06d": "µ", "\uf0a3": "≤",
+    "\uf0b0": "°", "\uf0b1": "±", "\uf0b3": "≥",
+})
+ITU_HEADING_BLOCK_RE = re.compile(
+    r"^(?:A[1-8]-\d[^\n]*|[ \t]*(?:TABLE|FIGURE)\s+\d+[^\n]*)"
+    r"(?:\n[ \t]+\S[^\n]*)?", re.MULTILINE,
 )
 
 
@@ -111,6 +121,12 @@ DOCUMENT_PROFILES = {
         kind=DocumentKind.SUPPORTING_DOCUMENT,
         cover_title="Protocol Conformance Test Specification",
         contents_end_page=12,
+    ),
+    "itu-r-m1371-6.pdf": DocumentProfile(
+        document_id="itu-r-m1371-6",
+        title="Recommendation ITU-R M.1371-6",
+        revision="6",
+        kind=DocumentKind.BASE_STANDARD,
     ),
 }
 
@@ -239,7 +255,8 @@ def split_pages(text: str) -> list[str]:
 
 def separate_reference_footnotes(
     pdf_path: Path, page_number: int, text: str, *,
-    include_caption_labels: bool = False, following_page: str = "",
+    include_caption_labels: bool = False, numeric_caption_labels: bool = False,
+    following_page: str = "",
 ) -> str:
     """Separate a raised footnote from a reference label with PDF coordinate evidence."""
 
@@ -251,6 +268,16 @@ def separate_reference_footnotes(
             "\n".join(page.splitlines()[-25:]), re.MULTILINE,
         )
     }
+    if numeric_caption_labels:
+        notes.update(re.findall(r"^\s*(\d{1,3})[ \t]+(?=\d)", text, re.MULTILINE))
+        # Restrict textual superscript detection to clause and caption lines.
+        heading_words = {
+            word for line in ITU_HEADING_BLOCK_RE.findall(text)
+            for word in re.findall(r"\b[^\W\d_]+\d{1,3}\b", line)
+            if any(word.endswith(note) for note in notes)
+        }
+    else:
+        heading_words = set()
     has_joined_clause = any(
         match.group(1) in notes
         for match in re.finditer(r"\b\d{1,2}(?:\.\d+)*\.(\d{1,3})\b", text)
@@ -262,7 +289,12 @@ def separate_reference_footnotes(
         )
         for note in notes
     )
-    if not (has_joined_clause or has_joined_caption):
+    has_joined_numeric_caption = numeric_caption_labels and any(
+        label.endswith(note) and len(label) > len(note)
+        for label in re.findall(r"\b(?:TABLE|FIGURE)[ \t]+(\d{3,})\b", text)
+        for note in notes
+    )
+    if not (has_joined_clause or has_joined_caption or has_joined_numeric_caption or heading_words):
         return text
     completed = run_command([
         "pdftotext", "-bbox-layout", "-f", str(page_number), "-l", str(page_number),
@@ -274,12 +306,18 @@ def separate_reference_footnotes(
             continue
         clause = re.search(r"\b\d{1,2}(?:\.\d+)*\.$", left.text)
         caption = include_caption_labels and re.fullmatch(r"(?:[A-Z]{1,2}|\d{1,2})-\d+[A-Za-z]?", left.text)
+        numeric_caption = (
+            numeric_caption_labels and left.text.isdigit() and position > 0
+            and words[position - 1].text in {"TABLE", "FIGURE"}
+        )
+        joined = left.text + right.text
+        heading_note = joined in heading_words
         wrapped_prefix = None
         if include_caption_labels and position >= 2 and words[position - 2].text in {"Figure", "Table"}:
             prefix = words[position - 1].text or ""
             if re.fullmatch(r"(?:[A-Z]{1,2}|\d{1,2})-", prefix) and left.text.isdigit():
                 wrapped_prefix = prefix
-        if not (clause or caption or wrapped_prefix):
+        if not (clause or caption or numeric_caption or wrapped_prefix or heading_note):
             continue
         left_height = float(left.attrib["yMax"]) - float(left.attrib["yMin"])
         right_height = float(right.attrib["yMax"]) - float(right.attrib["yMin"])
@@ -289,8 +327,23 @@ def separate_reference_footnotes(
             and abs(float(right.attrib["xMin"]) - float(left.attrib["xMax"])) < 1.5
         ):
             continue
-        joined = left.text + right.text
-        if wrapped_prefix:
+        if heading_note:
+            token = re.compile(rf"(?<!\w){re.escape(joined)}(?!\w)")
+            matches = [
+                (block.start() + match.start(), block.start() + match.end())
+                for block in ITU_HEADING_BLOCK_RE.finditer(text)
+                for match in token.finditer(block[0])
+            ]
+            if len(matches) == 1:
+                start, end = matches[0]
+                text = text[:start] + f"{left.text} [{right.text}]" + text[end:]
+        elif numeric_caption:
+            text = re.sub(
+                rf"(\b(?:TABLE|FIGURE)[ \t]+){re.escape(joined)}(?!\d)",
+                lambda match: match[1] + left.text + " " + right.text,
+                text,
+            )
+        elif wrapped_prefix:
             matches = tuple(re.finditer(
                 rf"\b(?:Figure|Table)[ \t]+{re.escape(wrapped_prefix)}[ \t]*\n[ \t]*{re.escape(joined)}(?!\w)",
                 text,
@@ -349,6 +402,14 @@ def extract_pdf_pages(
                     line.rstrip() for line in lines
                     if not re.fullmatch(r"\s*(?:\d+\s+ETSI (?:EN|TS) .+|ETSI)\s*", line)
                 ).strip("\n")
+            elif document_id.startswith("itu-r-"):
+                text = "\n".join(
+                    line.rstrip() for line in text.splitlines()
+                    if not re.fullmatch(r"\s*(?:\d+\s+)?Rec\. ITU-R M\.1371-6(?:\s+\d+)?\s*", line)
+                ).strip("\n")
+                text = separate_reference_footnotes(
+                    pdf_path, number, text.translate(ITU_SYMBOLS), numeric_caption_labels=True,
+                )
             elif is_flexray:
                 # Preserve line layout and physical page numbering for the contents map.
                 text = "\n".join(
@@ -370,10 +431,11 @@ def extract_pdf_pages(
     return extracted
 
 
-def extraction_record() -> corpus.ExtractionRecord:
+def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.ExtractionRecord:
+    has_itu = any(document.document_id.startswith("itu-r-") for document in documents)
     return corpus.ExtractionRecord(
         implementation=EXTRACTOR_IMPLEMENTATION,
-        version=EXTRACTOR_VERSION,
+        version=ITU_EXTRACTOR_VERSION if has_itu else EXTRACTOR_VERSION,
         arguments=PDFTOTEXT_ARGS + ("-bbox-layout",),
         tool_versions=(
             ("pdftotext", tool_version("pdftotext")),
@@ -399,6 +461,10 @@ def expected_document(
     page_count = int(information.get("Pages", "0"))
     if page_count <= 0:
         raise RuntimeError(f"pdfinfo did not report a positive page count for {path}")
+    if profile.document_id == "itu-r-m1371-6":
+        cover = extract_pdf_pages(path, (1,), page_count)[0][1]
+        if not re.search(r"^\s*Recommendation ITU-R M\.1371-6\s*\(02/2026\)", cover, re.MULTILINE):
+            raise ValueError(f"{path.name}: PDF cover does not match {profile.title} (02/2026)")
     if requested_pages and requested_pages[-1] > page_count:
         raise ValueError(
             f"requested PDF page {requested_pages[-1]} exceeds {path.name}'s {page_count} pages"
@@ -482,7 +548,7 @@ def build(
     if requested_pages is not None and len(paths) != 1:
         raise ValueError("--pages requires exactly one selected PDF")
     documents = tuple(expected_document(path, requested_pages) for path in paths)
-    extractor = extraction_record()
+    extractor = extraction_record(documents)
     if not force and _is_fresh(Path(output_dir), documents, extractor):
         return {
             "status": "fresh",
@@ -655,7 +721,6 @@ def status(
     standards_dir: Path = DEFAULT_STANDARDS_DIR,
     pdfs: list[str] | None = None,
 ) -> dict:
-    current_extractor = extraction_record()
     paths = [Path(pdf) for pdf in pdfs] if pdfs else discover_pdfs(standards_dir)
     expected = []
     source_errors = []
@@ -690,6 +755,7 @@ def status(
         if manifest is not None
         else {}
     )
+    current_extractor = extraction_record(manifest.documents if manifest is not None else expected)
     extractor_state = "missing"
     if manifest is not None:
         extractor_state = (
@@ -718,7 +784,7 @@ def status(
         "corpus_error": corpus_error,
         "format": corpus.CORPUS_FORMAT,
         "format_version": corpus.CORPUS_FORMAT_VERSION,
-        "extractor_version": EXTRACTOR_VERSION,
+        "extractor_version": current_extractor.version,
         "extractor_state": extractor_state,
         "tool_versions": dict(current_extractor.tool_versions),
         "manifest": manifest.to_dict() if manifest is not None else None,

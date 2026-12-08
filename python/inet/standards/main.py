@@ -33,7 +33,7 @@ def add_common_options(parser: argparse.ArgumentParser) -> None:
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Build and navigate a canonical IEEE, ETSI and FlexRay standards corpus."
+        description="Build and navigate a canonical IEEE, ETSI, FlexRay and ITU-R standards corpus."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 

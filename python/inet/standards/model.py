@@ -92,7 +92,7 @@ def normalize_node_label(label: str) -> str:
 
 def reference_display_text(document_id: str, source_text: str) -> str:
     # These document layouts permit references broken across PDF lines.
-    if document_id.startswith(("etsi-", "flexray-")):
+    if document_id.startswith(("etsi-", "flexray-", "itu-r-")):
         return " ".join(source_text.split())
     return source_text
 
@@ -121,20 +121,25 @@ def parse_node_id(identifier: str) -> tuple[str, NodeKind, str]:
     return document_id, kind, label
 
 
-def canonical_reference_id(document_id: str, start_offset: int, end_offset: int) -> str:
+def canonical_reference_id(
+    document_id: str, start_offset: int, end_offset: int, *, range_label: str | None = None,
+) -> str:
     document_id = validate_document_id(document_id)
     if not is_integer(start_offset) or start_offset < 0:
         raise ModelValidationError("reference start_offset must be a non-negative integer")
     if not is_integer(end_offset) or end_offset <= start_offset:
         raise ModelValidationError("reference end_offset must be greater than start_offset")
-    return f"{document_id}:reference:{start_offset}-{end_offset}"
+    identifier = f"{document_id}:reference:{start_offset}-{end_offset}"
+    if range_label is not None:
+        identifier += ":range:" + quote(normalize_node_label(range_label), safe="._-~")
+    return identifier
 
 
 def parse_reference_id(identifier: str) -> tuple[str, int, int]:
     identifier = require_text(identifier, "reference_id")
     match = re.fullmatch(
         r"(?P<document>[a-z0-9]+(?:[.-][a-z0-9]+)*):reference:"
-        r"(?P<start>\d+)-(?P<end>\d+)",
+        r"(?P<start>\d+)-(?P<end>\d+)(?::range:(?P<label>[^:]+))?",
         identifier,
     )
     if match is None:
@@ -144,7 +149,8 @@ def parse_reference_id(identifier: str) -> tuple[str, int, int]:
     document_id = validate_document_id(match.group("document"))
     start_offset = int(match.group("start"))
     end_offset = int(match.group("end"))
-    if canonical_reference_id(document_id, start_offset, end_offset) != identifier:
+    range_label = unquote(match.group("label")) if match.group("label") else None
+    if canonical_reference_id(document_id, start_offset, end_offset, range_label=range_label) != identifier:
         raise ModelValidationError("reference_id is not in canonical form")
     return document_id, start_offset, end_offset
 
@@ -324,6 +330,7 @@ class CrossReference:
     target_node_id: str | None = None
     candidate_target_ids: tuple[str, ...] = ()
     reason: str | None = None
+    range_implied: bool = False
 
     def __post_init__(self) -> None:
         source = parse_node_id(self.source_node_id)
@@ -343,6 +350,8 @@ class CrossReference:
         )
         if not isinstance(self.status, ReferenceStatus):
             raise ModelValidationError("status must be a ReferenceStatus")
+        if not isinstance(self.range_implied, bool):
+            raise ModelValidationError("range_implied must be a boolean")
         if self.reason is not None:
             object.__setattr__(self, "reason", require_text(self.reason, "reason"))
 
@@ -398,6 +407,7 @@ class CrossReference:
             self.source_span.document_id,
             self.source_span.start_offset,
             self.source_span.end_offset,
+            range_label=self.target_label if self.range_implied else None,
         )
 
     def to_dict(self) -> dict:
@@ -412,6 +422,7 @@ class CrossReference:
             "target_node_id": self.target_node_id,
             "candidate_target_ids": list(self.candidate_target_ids),
             "reason": self.reason,
+            **({"range_implied": True} if self.range_implied else {}),
         }
 
     @classmethod
@@ -427,6 +438,7 @@ class CrossReference:
                 target_node_id=value.get("target_node_id"),
                 candidate_target_ids=tuple(value.get("candidate_target_ids", ())),
                 reason=value.get("reason"),
+                range_implied=value.get("range_implied", False),
             )
             if value["reference_id"] != reference.reference_id:
                 raise ModelValidationError(

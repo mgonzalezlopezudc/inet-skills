@@ -85,6 +85,15 @@ FLEXRAY_EPL_GLOSSARY_RE = re.compile(r"^\s*(?P<kind>Table)\s+(?P<label>G-1)\s+(?
 FLEXRAY_BIBLIOGRAPHY_RE = re.compile(
     r"^\s*\[(?P<label>[A-Za-z0-9-]+)\]\s+(?P<title>\S.*)$"
 )
+ITU_SECTION_NUMBER = r"\d+(?:\.\d+)*"
+ITU_CLAUSE_LABEL = rf"A[1-8]-{ITU_SECTION_NUMBER}"
+ITU_CLAUSE_RE = re.compile(rf"^({ITU_CLAUSE_LABEL})(?![.\d])[ \t]*([A-Z].*)$")
+ITU_ANNEX_RE = re.compile(r"^[ \t]+Annex ([1-8])[ \t]*$")
+ITU_CAPTION_RE = re.compile(
+    r"^[ \t]*(TABLE|FIGURE) +(\d+)(?: +\d+)?(?: +(\((?:cont\.|end)\)))?[ \t]*$"
+)
+ITU_PROSE_PARAGRAPH_RE = re.compile(r"(?:\n[ \t]*\n|\f)(?P<first_line>[A-Z][^\n\f]*)")
+ITU_FIGURE_STEP_RE = re.compile(r"Step \d+:")
 INDEX_LEADER_RE = re.compile(r"\.{4,}\s*\d+\s*$")
 CONTINUED_RE = re.compile(r"\(continued\)\s*$", re.IGNORECASE)
 MEASUREMENT_TITLE_RE = re.compile(
@@ -145,6 +154,7 @@ class DetectedHeading:
     index_evidence: bool
     separate_paragraph: bool = False
     annex_marker: bool = False
+    caption_end: int | None = None
 
 
 @dataclass(frozen=True)
@@ -299,6 +309,8 @@ def _candidate_from_line(
     line = lines[index]
     if document.document_id.startswith("etsi-"):
         return _etsi_candidate_from_line(document, lines, index)
+    if document.document_id.startswith("itu-r-"):
+        return _itu_candidate_from_line(document, lines, index)
     match = TABLE_FIGURE_RE.match(line.text)
     kind: NodeKind
     label: str
@@ -484,8 +496,10 @@ def _flexray_contents(contents_pages: Iterable[tuple[int, str]]) -> dict[tuple[s
     return contents
 
 
-def _flexray_heading(
+def _layout_heading(
     document: StandardDocument, line: _Line, kind: NodeKind, label: str, title: str,
+    *, continued: bool = False, annex: bool = False, index_evidence: bool = False,
+    caption_end: int | None = None,
 ) -> DetectedHeading:
     raw_heading = line.text.strip()
     start = line.start_offset + len(line.text) - len(line.text.lstrip())
@@ -504,10 +518,71 @@ def _flexray_heading(
         page_region=line.page.region,
         line_number=line.number,
         separator_width=1,
-        explicit_continuation=bool(CONTINUED_RE.search(title)),
-        index_evidence=False,
+        explicit_continuation=continued or bool(CONTINUED_RE.search(title)),
+        index_evidence=index_evidence,
         separate_paragraph=True,
+        annex_marker=annex,
+        caption_end=caption_end,
     )
+
+
+def _itu_candidate_from_line(
+    document: StandardDocument, lines: tuple[_Line, ...], index: int,
+) -> DetectedHeading | None:
+    line = lines[index]
+    if line.text.strip() == "recommends":
+        return _layout_heading(document, line, NodeKind.CLAUSE, "recommendations", "Recommendations")
+    if match := ITU_CLAUSE_RE.fullmatch(line.text):
+        label, title = match.groups()
+        title_lines = [title]
+        for following in lines[index + 1:index + 5]:
+            if (
+                following.page != line.page or not following.text.strip()
+                or not following.text.startswith(" " * match.start(2))
+                or ITU_CAPTION_RE.match(following.text)
+            ):
+                break
+            title_lines.append(following.text)
+        title = re.sub(r"\s+\[\d+\]$", "", _clean_title(" ".join(title_lines)))
+        return _layout_heading(
+            document, line, NodeKind.CLAUSE, label, title,
+            index_evidence=line.index_evidence,
+        )
+    if match := ITU_ANNEX_RE.fullmatch(line.text):
+        label = match.group(1)
+        title_lines = []
+        for following in lines[index + 1:index + 8]:
+            if following.page != line.page or (title_lines and not following.text.strip()):
+                break
+            if following.text.strip():
+                title_lines.append(following.text)
+        return _layout_heading(
+            document, line, NodeKind.CLAUSE, f"A{label}",
+            _clean_title(" ".join(title_lines)) or f"Annex {label}",
+            annex=True, index_evidence=line.index_evidence,
+        )
+    if match := ITU_CAPTION_RE.fullmatch(line.text):
+        name, label, continuation = match.groups()
+        title = f"{name.title()} {label}"
+        caption_end = line.start_offset + len(line.text.rstrip())
+        if not continuation and index + 1 < len(lines):
+            following = lines[index + 1]
+            following_title = _clean_title(following.text)
+            if (
+                following.page == line.page
+                and following_title
+                and following_title != "Number of"  # Beginning of the Annex 7 field-table header.
+                and not (ITU_CLAUSE_RE.match(following.text) or ITU_CAPTION_RE.match(following.text))
+                and not re.search(r"\S[ \t]{3,}\S", following.text)
+            ):
+                title = re.sub(r"\s+\[\d+\]$", "", following_title)
+                caption_end = following.start_offset + len(following.text.rstrip())
+        return _layout_heading(
+            document, line, NodeKind(name.lower()), label, title,
+            continued=continuation is not None, index_evidence=line.index_evidence,
+            caption_end=caption_end if name == "FIGURE" else None,
+        )
+    return None
 
 
 def _flexray_headings(
@@ -540,7 +615,7 @@ def _flexray_headings(
                         break
                     words = _clean_title(f"{words} {following.text}").casefold()
                 if words == folded:
-                    detected.append(_flexray_heading(document, line, NodeKind.CLAUSE, label, title))
+                    detected.append(_layout_heading(document, line, NodeKind.CLAUSE, label, title))
                     found.add(key)
                     in_references = folded in reference_titles
                     continue
@@ -549,11 +624,11 @@ def _flexray_headings(
             caption = FLEXRAY_EPL_GLOSSARY_RE.fullmatch(line.text)
         if caption is not None:
             kind = NodeKind.TABLE if caption.group("kind") == "Table" else NodeKind.FIGURE
-            detected.append(_flexray_heading(
+            detected.append(_layout_heading(
                 document, line, kind, caption.group("label"), _clean_title(caption.group("title")),
             ))
         elif in_references and (match := FLEXRAY_BIBLIOGRAPHY_RE.fullmatch(line.text)):
-            detected.append(_flexray_heading(
+            detected.append(_layout_heading(
                 document, line, NodeKind.BIBLIOGRAPHY, match.group("label"), _clean_title(match.group("title")),
             ))
     diagnostics = tuple(
@@ -658,8 +733,20 @@ def _section_span(
 
 def _parent_label(label: str) -> str | None:
     if "." not in label:
-        return None
+        return label.split("-", 1)[0] if re.fullmatch(ITU_CLAUSE_LABEL, label) else None
     return label.rsplit(".", 1)[0]
+
+
+def _itu_table_prose_start(text: str, heading_end: int, section_end: int) -> int | None:
+    # The reviewed ITU layout uses a left-margin paragraph after a blank gap
+    # for prose following a table. Retain aligned rows and explicit table notes.
+    for match in ITU_PROSE_PARAGRAPH_RE.finditer(text, heading_end, section_end):
+        first_line = match["first_line"]
+        if not re.search(r"\S[ \t]{3,}\S", first_line) and not re.match(
+            r"(?:NOTE|Notes? (?:to|for))\b", first_line,
+        ):
+            return match.start("first_line")
+    return None
 
 
 def analyze_structure(
@@ -681,6 +768,11 @@ def analyze_structure(
     text, page_records, lines = _prepare_pages(document, supplied)
     diagnostics: list[StructureDiagnostic] = []
     is_flexray = document.document_id.startswith("flexray-")
+    is_itu = document.document_id.startswith("itu-r-")
+    page_runs: dict[int, int] = {}
+    if is_itu:
+        for page in page_records:
+            page_runs[page.number] = page_runs.get(page.number - 1, page.number)
     if is_flexray:
         if contents_pages is None:
             contents_pages = ((page.number, page.text) for page in page_records if page.region == PageRegion.INDEX)
@@ -716,7 +808,8 @@ def analyze_structure(
             if item.index_evidence:
                 classifications[index] = OccurrenceClassification.INDEX_ENTRY
                 continue
-            rejection = None if is_flexray and kind == NodeKind.CLAUSE else _local_rejection(item)
+            reviewed_clause = kind == NodeKind.CLAUSE and (is_flexray or is_itu)
+            rejection = None if reviewed_clause else _local_rejection(item)
             if rejection is not None:
                 classifications[index] = OccurrenceClassification.REJECTED
                 reasons[index] = rejection
@@ -834,6 +927,8 @@ def analyze_structure(
         key=lambda index: detected[index].candidate.span.start_offset,
     )
     node_spans: dict[str, list[SourceSpan]] = defaultdict(list)
+    itu_prose_owner = None
+    itu_prose_run = None
     for boundary_index, index in enumerate(body_boundary_indexes):
         classification = classifications[index]
         if classification not in {
@@ -847,17 +942,52 @@ def analyze_structure(
             if boundary_index + 1 < len(body_boundary_indexes)
             else len(text)
         )
+        if is_itu:
+            start = candidate.span.start_offset
+            # A centered heading on the next page can leave only indentation
+            # from that page in this node. Keep the span on its content pages.
+            requested_end = start + len(text[start:requested_end].rstrip())
         requested_end = max(requested_end, candidate.span.end_offset)
         node_id = node_id_by_key[(candidate.kind, candidate.label)]
-        node_spans[node_id].append(
-            _section_span(
-                document,
-                text,
-                page_records,
-                candidate.span.start_offset,
-                requested_end,
-            )
+        if is_itu:
+            run = page_runs[candidate.span.pdf_page_start]
+            if run != itu_prose_run:
+                itu_prose_owner = None
+                itu_prose_run = run
+            if candidate.kind == NodeKind.CLAUSE:
+                itu_prose_owner = node_id
+        span = _section_span(
+            document, text, page_records, candidate.span.start_offset, requested_end,
         )
+        caption_end = detected[index].caption_end
+        prose_start = None
+        if caption_end is not None:
+            tail = text[caption_end:span.end_offset]
+            description = tail.lstrip()
+            if ITU_FIGURE_STEP_RE.match(description):
+                # Annex 5 labels each sequence diagram above the image and
+                # prints its numbered step description below it.
+                paragraph_end = re.search(r"\n[ \t]*\n|\f", description)
+                description_start = span.end_offset - len(description)
+                caption_end = description_start + (
+                    paragraph_end.start() if paragraph_end else len(description)
+                )
+                tail = text[caption_end:span.end_offset]
+            if tail.strip():
+                prose_start = caption_end + len(tail) - len(tail.lstrip())
+            requested_end = min(requested_end, caption_end)
+        elif is_itu and candidate.kind == NodeKind.TABLE:
+            prose_start = _itu_table_prose_start(text, candidate.span.end_offset, span.end_offset)
+            if prose_start is not None:
+                start = candidate.span.start_offset
+                requested_end = start + len(text[start:prose_start].rstrip())
+        if prose_start is not None and itu_prose_owner is not None:
+            node_spans[itu_prose_owner].append(
+                _section_span(document, text, page_records, prose_start, span.end_offset)
+            )
+        if requested_end < span.end_offset:
+            span = _section_span(document, text, page_records, candidate.span.start_offset, requested_end)
+        node_spans[node_id].append(span)
 
     provisional: dict[int, dict] = {}
     canonical_clause_by_label = {
@@ -866,6 +996,7 @@ def analyze_structure(
         if detected[index].candidate.kind == NodeKind.CLAUSE
     }
     preceding_clause_id: str | None = None
+    preceding_run = None
     for index in canonical_order:
         candidate = detected[index].candidate
         start = candidate.span.start_offset
@@ -875,6 +1006,11 @@ def analyze_structure(
         )
 
         parent_id: str | None = None
+        if is_itu:
+            run = page_runs[candidate.span.pdf_page_start]
+            if run != preceding_run:
+                preceding_clause_id = None
+                preceding_run = run
         if candidate.kind == NodeKind.CLAUSE:
             expected_parent = _parent_label(candidate.label)
             if expected_parent is not None:

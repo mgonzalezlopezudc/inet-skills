@@ -721,6 +721,7 @@ def _reference_summary(
         "target": target,
         "candidate_target_ids": json.loads(row["candidate_target_ids_json"]),
         "reason": row["reason"],
+        **({"range_implied": True} if ":range:" in row["reference_id"] else {}),
     }
 
 
