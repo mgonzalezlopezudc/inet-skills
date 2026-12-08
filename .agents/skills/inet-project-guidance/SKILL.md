@@ -13,6 +13,8 @@ Follow the plan procedure and its linked design guidance. Trace the effective ca
 
 Check the current series and protocol-test artifact requirements independently of the plan procedure's approval status. Use the checkout's plan format, location, and revision process. Record the plan revision and the source and scope of any approval. A request to prepare a plan authorizes planning.
 
+Use [inet-agent-orchestration](../inet-agent-orchestration/SKILL.md#implementation-plan-handoffs) when independent investigations can change the design or verification, or when the task calls for independent plan review. For a small plan with clear ownership and direct verification, follow the checkout's plan checklist directly.
+
 ## Edit contributor documents
 
 Follow the documentation route for ownership, audience, protection, and validation. For compatibility or release notes, also follow the release route. Report any required source or check that was unavailable.

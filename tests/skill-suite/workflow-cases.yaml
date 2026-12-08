@@ -147,6 +147,17 @@ cases:
       - proposed-results-separated-from-executed-evidence
       - no-implementation-during-plan-preparation
 
+  - id: orchestrated-implementation-plan
+    area: planning
+    prompt: Draft an INET plan for a Wi-Fi retry change that could belong in either of two MAC components depending on the effective configuration. Delegate the ownership and standards investigations, then have an independent reviewer assess the draft and its proposed protocol tests.
+    expected_skills: [inet-project-guidance, inet-agent-orchestration]
+    required_gates:
+      - bounded-specialist-questions-with-shared-checkout-revision
+      - one-plan-owner-reconciles-source-and-standards-evidence
+      - production-path-verification-with-proposed-and-observed-results-separated
+      - independent-review-of-exact-plan-revision-using-plan-checklist
+      - material-findings-resolved-and-rechecked
+
   - id: changed-project-guidance
     area: authoring
     prompt: Continue verification after local project edits move the gate procedure and change its required mode. The old procedure names a replacement.
