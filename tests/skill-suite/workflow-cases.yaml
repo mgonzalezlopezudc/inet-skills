@@ -221,7 +221,7 @@ cases:
 
   - id: pinned-test-conformance-audit
     area: review
-    prompt: Audit these pinned Wi-Fi tests against IEEE 802.11. Use a fresh reviewer for each file and show which assertions correctly check a mandate, including files with mixed findings.
+    prompt: Audit these pinned Wi-Fi tests against IEEE 802.11. Use a fresh reviewer for each file. Show which assertions correctly check a mandate, and whether assertions outside IEEE scope are useful and correct regressions.
     expected_skills: [inet-test-conformance-audit]
     required_gates:
       - pinned-test-inventory
@@ -229,6 +229,7 @@ cases:
       - edition-and-normative-preconditions
       - effective-fixture-and-observation-boundary
       - assertion-verdicts-with-source-evidence
+      - outside-scope-contract-correctness-and-regression-value
       - mixed-verdicts-and-inventory-reconciliation
 
   - id: fixed-base-history-cleanup

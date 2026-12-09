@@ -1,4 +1,4 @@
 interface:
   display_name: "INET Test Conformance Audit"
   short_description: "Audit test assertions against protocol requirements"
-  default_prompt: "Use $inet-test-conformance-audit to assess the pinned tests against the applicable standard. Report verdicts for specific assertions under their effective fixture conditions."
+  default_prompt: "Use $inet-test-conformance-audit to assess the pinned tests against the applicable standard. Report assertion verdicts under each fixture and assess the correctness and usefulness of assertions outside the standard."

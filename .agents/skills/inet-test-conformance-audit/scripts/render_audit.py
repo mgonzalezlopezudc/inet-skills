@@ -19,6 +19,9 @@ COLORS = {
     "Unresolved": "#7a3a99",
 }
 CHECK_FIELDS = ("source", "assertion", "fixture", "requirement", "evidence", "reason", "verdict")
+REGRESSION_FIELDS = ("contract", "correctness", "usefulness", "regression", "basis")
+REGRESSION_CORRECTNESS = {"Correct", "Incorrect", "Unresolved", "Not applicable"}
+REGRESSION_USEFULNESS = {"Useful", "Limited", "Redundant", "Tracking only", "Unresolved"}
 
 
 def read_object(path):
@@ -75,8 +78,20 @@ def load_audit(directory):
                 raise ValueError(f"{path}: missing or empty assertion fields")
             if check["verdict"] not in COLORS:
                 raise ValueError(f"{path}: unknown verdict {check['verdict']!r}")
+            if "regression_review" in check:
+                validate_regression_review(path, check)
         records[test] = record
     return manifest, records
+
+
+def validate_regression_review(path, check):
+    review = check["regression_review"]
+    if check["verdict"] != "Outside standard scope":
+        raise ValueError(f"{path}: regression review requires Outside standard scope")
+    if not isinstance(review, dict) or not all(nonempty(review.get(field)) for field in REGRESSION_FIELDS):
+        raise ValueError(f"{path}: missing or empty regression review fields")
+    if review["correctness"] not in REGRESSION_CORRECTNESS or review["usefulness"] not in REGRESSION_USEFULNESS:
+        raise ValueError(f"{path}: invalid regression correctness or usefulness verdict")
 
 
 def cell(value):
@@ -112,10 +127,12 @@ def render_report(manifest, records, groups, files):
         "| Test and source | What the standard says | What the test does | Fixture | Gap verdict | Reason | Evidence | Reviewer |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ])
+    outside_scope = []
     for test, record in records.items():
         for check in record["checks"]:
+            locator = f"{cell(test)}<br>{cell(check['source'])}"
             columns = [
-                f"{cell(test)}<br>{cell(check['source'])}",
+                locator,
                 *(cell(check[key]) for key in ("requirement", "assertion", "fixture")),
                 badge(check["verdict"]),
                 cell(check["reason"]),
@@ -123,6 +140,23 @@ def render_report(manifest, records, groups, files):
                 cell(record["reviewer"]),
             ]
             report.append("| " + " | ".join(columns) + " |")
+            if check["verdict"] == "Outside standard scope":
+                outside_scope.append((locator, check))
+    if outside_scope:
+        assessed = sum("regression_review" in check for _, check in outside_scope)
+        report.extend([
+            "",
+            "## Regression assessments outside the standard",
+            "",
+            f"**{assessed} of {len(outside_scope)} outside-scope assertion groups assessed.**",
+            "",
+            "| Test and source | Assertion | Intended contract | Correctness | Usefulness | Regression covered | Basis |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ])
+        for locator, check in outside_scope:
+            review = check.get("regression_review")
+            details = [cell(review[field]) for field in REGRESSION_FIELDS] if review else ["", "Not assessed", "Not assessed", "", ""]
+            report.append("| " + " | ".join([locator, cell(check["assertion"]), *details]) + " |")
     pending = [test for test in manifest["tests"] if test not in records]
     if pending:
         report.extend(["", "## Pending files", ""])

@@ -13,6 +13,20 @@ Assign one primary verdict per behavior claim and scenario group. Split a group 
 
 Use a pinned source locator and a specific edition, normative clause, table or equation, and page or stable section anchor. Test descriptions and comments can help find the intended requirement, but executable checks determine what is covered. For a test with no applicable mandate, identify the actual oracle and its source. State a runtime outcome only if observed, with its run identity and any setup changes.
 
+For **Outside standard scope**, add the [regression assessment](regression-review.md) as a `regression_review` object on the assertion group:
+
+```json
+{
+  "contract": "Under the configured workload, eligible sinks should receive comparable throughput.",
+  "correctness": "Incorrect",
+  "usefulness": "Limited",
+  "regression": "A throughput imbalance between sinks escapes this check.",
+  "basis": "Static inspection shows there is one sink. Its deviation from the mean is always zero."
+}
+```
+
+The renderer lists these assessments separately from standard verdict totals. Older records without the object appear as **Not assessed**. For new audits, verify that every outside-scope group received an assessment, including any unresolved or tracking-only cases.
+
 Example: a test that requires any DATA and ACK events can pass with an ACK for another exchange. Classify its immediate-ACK check as insufficient observation and name the missing data/recipient identity and timing relation. A serializer that checks independent expected bytes for the ACK receiver address can correctly check that field at the serialization boundary. The two judgments concern different observations.
 
 ## Files for the renderer
