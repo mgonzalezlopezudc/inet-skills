@@ -60,6 +60,8 @@ class DocumentProfile:
 
 # Reviewed identity contracts. Supporting PDFs are deliberately not auto-ingested
 # by the structural recognizers.
+IEEE_80211_2024_PDF = "80211-2024.pdf"
+LEGACY_IEEE_80211_2024_PDF = "80211ax-2024.pdf"
 DOCUMENT_PROFILES = {
     "80211-2016.pdf": DocumentProfile(
         document_id="ieee80211-2016",
@@ -73,7 +75,7 @@ DOCUMENT_PROFILES = {
         revision="2024",
         kind=DocumentKind.BASE_STANDARD,
     ),
-    "80211ax-2024.pdf": DocumentProfile(
+    IEEE_80211_2024_PDF: DocumentProfile(
         document_id="ieee80211-2024",
         title="IEEE Std 802.11-2024",
         revision="2024",
@@ -133,12 +135,22 @@ DOCUMENT_PROFILES = {
 
 def discover_pdfs(standards_dir: Path) -> list[Path]:
     root = Path(standards_dir)
-    return [root / name for name in DOCUMENT_PROFILES if (root / name).is_file()]
+    paths = []
+    for name in DOCUMENT_PROFILES:
+        path = root / name
+        if name == IEEE_80211_2024_PDF and not path.is_file():
+            path = root / LEGACY_IEEE_80211_2024_PDF
+        if path.is_file():
+            paths.append(path)
+    return paths
 
 
 def profile_for_pdf(path: Path) -> DocumentProfile:
+    name = Path(path).name
+    if name == LEGACY_IEEE_80211_2024_PDF:
+        name = IEEE_80211_2024_PDF
     try:
-        return DOCUMENT_PROFILES[Path(path).name]
+        return DOCUMENT_PROFILES[name]
     except KeyError as error:
         supported = ", ".join(DOCUMENT_PROFILES)
         raise ValueError(

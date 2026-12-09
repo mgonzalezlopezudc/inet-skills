@@ -7,7 +7,7 @@ description: Inspect local IEEE 802.11 and IEEE 802.15.4 standards. Use for exac
 
 For INET standards evidence, follow the active checkout's route for deriving tests from a standard. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
-Use the installed `inet_process_standards`. When working from the `inet-skills` source repository, the tracked `./bin/inet_process_standards` provides the same interface. `<standards-root>` holds the PDFs, such as the active checkout's `standards/` or a shared standards repository. `<corpus-output>` must be writable and ignored, typically `<inet-worktree>/standards/processed`.
+Use the installed `inet_process_standards`. The `inet-skills` source repository also provides `./bin/inet_process_standards`. Resolve `<standards-root>` to the shared standards directory when available, commonly the workspace sibling `inet-standards`. Use `<standards-root>/processed/ieee` as `<corpus-output>` for the shared IEEE index and keep using that path across audits. If the workspace only provides checkout-local standards, reuse its existing corpus or build once under its ignored `standards/processed` directory.
 
 Select the edition and document ID before querying. [Reviewed documents](references/documents.md)
 
@@ -16,11 +16,13 @@ inet_process_standards status \
   --standards-dir <standards-root> --output <corpus-output>
 ```
 
-`status` selects a source PDF with `--pdf`, while `lint` and retrieval select a document ID with `--document`. Check the reported corpus and document states even when `status` exits zero. If it reports `corpus=missing` or the requested document is missing from the index, build the corpus before querying. Rebuild stale, partial, or incompatible output too, and check lint diagnostics for extraction coverage. Keep generated output outside commits.
+`status` selects a source PDF with `--pdf`, while `lint` and retrieval select a document ID with `--document`. Check the reported corpus and document states even when `status` exits zero. Reuse a ready, fresh document. A build replaces its output corpus, so include all reviewed IEEE sources available in the shared directory via repeated `--pdf` options when rebuilding the shared index. Use a separate output only for intentional partial builds or extractor comparisons. Keep generated output outside commits.
 
 ```sh
 inet_process_standards build \
-  --standards-dir <standards-root> --output <corpus-output>
+  --standards-dir <standards-root> --output <corpus-output> \
+  --pdf <standards-root>/80211-2016.pdf --pdf <standards-root>/80211-2024.pdf \
+  --pdf <standards-root>/80211be-2024.pdf --pdf <standards-root>/802154-2024.pdf
 inet_process_standards lint \
   --standards-dir <standards-root> --output <corpus-output> --json
 ```
@@ -57,4 +59,4 @@ inet_process_standards get <canonical-node-id> \
   --standards-dir <standards-root> --output <corpus-output> --json
 ```
 
-Consult the source PDF for extraction gaps, figures or layouts, ambiguous references, page verification, or a request for the original. Cite the edition and clause, table, figure, or definition with its physical PDF page or source-span locator. Identify whether the cited material is normative or informative and flag unresolved references that affect the claim. Include the canonical node ID for corpus-derived evidence.
+Consult the source PDF for extraction gaps, figures or layouts, ambiguous references, page verification, or a request for the original. For layout text, reuse a full export in the shared `<standards-root>/processed/text` directory when available. For individual pages, stream `pdftotext -layout -f <first-page> -l <last-page> <pdf> -` to the search or viewer. Cite the edition and clause, table, figure, or definition with its physical PDF page or source-span locator. Identify whether the cited material is normative or informative and flag unresolved references that affect the claim. Include the canonical node ID for corpus-derived evidence.

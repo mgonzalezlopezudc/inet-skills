@@ -28,6 +28,16 @@ class StandardsProcessorTest(unittest.TestCase):
                 {"80211-2016.pdf", "80211ax-2024.pdf", "80211be-2024.pdf"},
                 {path.name for path in processor.discover_pdfs(root)},
             )
+            canonical = root / "80211-2024.pdf"
+            canonical.touch()
+            self.assertEqual(
+                {"80211-2016.pdf", "80211-2024.pdf", "80211be-2024.pdf"},
+                {path.name for path in processor.discover_pdfs(root)},
+            )
+            self.assertEqual(
+                processor.profile_for_pdf(root / "80211ax-2024.pdf"),
+                processor.profile_for_pdf(canonical),
+            )
         profile = processor.profile_for_pdf(Path("80211-2016.pdf"))
         self.assertEqual("ieee80211-2016", profile.document_id)
         self.assertEqual("IEEE Std 802.11-2016", profile.title)
