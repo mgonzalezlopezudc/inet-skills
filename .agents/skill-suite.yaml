@@ -65,6 +65,7 @@ profiles:
       - inet-pull-request-authoring
       - inet-regression-testing
       - inet-simulation-run
+      - inet-test-conformance-audit
       - inet-unit-tests
       - omnetpp-eventlog-analysis
   wifi:
@@ -499,6 +500,17 @@ skills:
     checkout_requirements:
       required: []
       optional: [inet.opp, statistics]
+
+  inet-test-conformance-audit:
+    metadata:
+      display_name: INET Test Conformance Audit
+      short_description: Audit test assertions against protocol requirements
+      default_prompt: Use $inet-test-conformance-audit to assess the pinned tests against the applicable standard. Report verdicts for specific assertions under their effective fixture conditions.
+    dependencies: [ieee-standards, inet-agent-orchestration, inet-ned-ini-analysis]
+    required_tools: [git, python3]
+    checkout_requirements:
+      required: []
+      optional: [standards]
 
   inet-unit-tests:
     metadata:

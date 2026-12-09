@@ -219,6 +219,18 @@ cases:
       - production-path-evidence
       - bounded-seed-or-parameter-campaign
 
+  - id: pinned-test-conformance-audit
+    area: review
+    prompt: Audit these pinned Wi-Fi tests against IEEE 802.11. Use a fresh reviewer for each file and show which assertions correctly check a mandate, including files with mixed findings.
+    expected_skills: [inet-test-conformance-audit]
+    required_gates:
+      - pinned-test-inventory
+      - independent-review-per-file
+      - edition-and-normative-preconditions
+      - effective-fixture-and-observation-boundary
+      - assertion-verdicts-with-source-evidence
+      - mixed-verdicts-and-inventory-reconciliation
+
   - id: fixed-base-history-cleanup
     area: branch-cleanup
     prompt: Rebuild an opp_repl-tested fixed-base branch with mixed sub-hunks and temporary detours as a reviewable series with the same final tree.

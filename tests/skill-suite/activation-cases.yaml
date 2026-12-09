@@ -110,6 +110,15 @@ cases:
     prompt: Design a protocol-neutral queue module regression test.
     forbidden_skills: [inet-80211-regression-testing]
 
+  - id: test-conformance-audit-positive
+    kind: positive
+    prompt: For each existing Wi-Fi test at this commit, check whether its actual assertion verifies a specific IEEE requirement under its fixture. Preserve mixed verdicts.
+    expected_skills: [inet-test-conformance-audit]
+  - id: test-conformance-audit-negative
+    kind: negative
+    prompt: Rerun the selected Wi-Fi tests and identify the first failing assertion. I only need current runner results.
+    forbidden_skills: [inet-test-conformance-audit]
+
   - id: walkthrough-positive
     kind: positive
     prompt: Use the checkout's shared Wi-Fi analyzer to write the 802.11ax OFDMA walkthrough.
