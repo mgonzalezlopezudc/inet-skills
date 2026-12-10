@@ -59,6 +59,21 @@ EXPLICIT_FIGURE_RE = re.compile(
 EXPLICIT_ANNEX_RE = re.compile(
     r"\b[Aa][Nn][Nn][Ee][Xx][ \t]+(?P<label>[A-Z]{1,2}(?:\.\d+)*)(?!\w|\.\d)",
 )
+ISO_OBJECT_LABEL = r"(?:[A-Z]\.)?\d{1,3}(?!\w|\.\d)"
+ISO_FORMULA_LABEL = r"\(\d{1,3}\)"
+ISO_OBJECT_REFERENCE_RE = re.compile(
+    rf"\b(?:(?P<name>Tables?|Figures?)\s+(?P<object>{ISO_OBJECT_LABEL})"
+    rf"|Formula(?:e|s)?\s+(?P<formula>{ISO_FORMULA_LABEL}))",
+    re.IGNORECASE,
+)
+ISO_LIST_SEPARATOR = r"(?:\s*,\s*(?:and\s+)?|\s+and\s+|(?P<range>\s+to\s+))"
+ISO_OBJECT_LIST_RE = re.compile(rf"{ISO_LIST_SEPARATOR}(?P<label>{ISO_OBJECT_LABEL})", re.IGNORECASE)
+ISO_FORMULA_LIST_RE = re.compile(rf"{ISO_LIST_SEPARATOR}(?P<label>{ISO_FORMULA_LABEL})", re.IGNORECASE)
+ISO_SUBCLAUSE_REFERENCE_RE = re.compile(
+    r"\b(?:see|in|clauses?|subclauses?)\s+(?P<label>[A-Z](?:\.\d+)+)(?!\w|\.\d)",
+    re.IGNORECASE,
+)
+ISO_DEFINITION_RE = re.compile(r"^3\.\d+\s*\n[ \t]*(?P<term>[^\n]+)\n\s*\S")
 ITU_CLAUSE_REFERENCE_RE = re.compile(rf"(?<![\w.-])(A[1-8]-[ \t\n]*{ITU_SECTION_NUMBER})(?!\w|\.\d)")
 ITU_SHORT_CLAUSE_RE = re.compile(r"§+[ \t\n]*(\d+(?:\.[ \t]*\d+)+)(?!\w|\.\d)")
 ITU_OBJECT_NUMBER = r"\d{1,3}(?!\w|[.-]\d)"
@@ -280,16 +295,27 @@ def _definition_nodes(
 ) -> tuple[StructureAnalysis, tuple[StructureDiagnostic, ...]]:
     pages = _page_offsets(analysis)
     is_etsi = analysis.document.document_id.startswith("etsi-")
+    is_iso = analysis.document.document_id == "iso-11898-1-2024"
     definition_parents = tuple(
         node
         for node in analysis.nodes
         if node.kind == NodeKind.CLAUSE
         and node.label.startswith("3.")
-        and ("definition" in node.title.casefold() or (is_etsi and node.title.casefold() == "terms"))
+        and (is_iso or "definition" in node.title.casefold() or (is_etsi and node.title.casefold() == "terms"))
     )
     candidates: list[tuple[str, SourceSpan, str]] = []
     for parent in definition_parents:
         for parent_span in parent.source_spans:
+            if is_iso:
+                text = analysis.text[parent_span.start_offset:parent_span.end_offset].rstrip()
+                if match := ISO_DEFINITION_RE.match(text):
+                    term = normalize_node_label(match["term"])
+                    span = _source_span(
+                        analysis, pages, parent_span.start_offset + match.start("term"),
+                        parent_span.start_offset + len(text),
+                    )
+                    candidates.append((term, span, parent.node_id))
+                continue
             for start, end, paragraph in _paragraphs(
                 analysis.text, parent_span.start_offset, parent_span.end_offset
             ):
@@ -593,6 +619,47 @@ def _itu_references(
             yield candidate(start, item.end(), kind, label, series=series)
 
 
+def _iso_object_references(
+    analysis: StructureAnalysis, node: StandardNode, text: str, offset: int,
+) -> Iterable[_ReferenceCandidate]:
+    for match in ISO_OBJECT_REFERENCE_RE.finditer(text):
+        if name := match["name"]:
+            kind = NodeKind.TABLE if name.lower().startswith("table") else NodeKind.FIGURE
+            first_label = match["object"].upper()
+            following_pattern = ISO_OBJECT_LIST_RE
+        else:
+            kind = NodeKind.EQUATION
+            first_label = match["formula"].strip("()")
+            following_pattern = ISO_FORMULA_LIST_RE
+        if match.start() == 0 and node.kind == kind and node.label == first_label:
+            continue
+
+        items = [(first_label, match.start(), match.end(), False)]
+        while following := following_pattern.match(text, items[-1][2]):
+            label = following["label"].strip("()").upper()
+            items.append((label, following.start("label"), following.end(), bool(following["range"])))
+        unsafe_reason = _unsafe_reference_reason(
+            analysis, offset + match.start(), offset + items[-1][2], kind, first_label,
+        )
+        for index, (label, start, end, is_range) in enumerate(items):
+            if is_range:
+                previous_label, previous_start, _, _ = items[index - 1]
+                prefix, _, number = label.rpartition(".")
+                previous_prefix, _, previous_number = previous_label.rpartition(".")
+                if prefix == previous_prefix:
+                    for interior in range(int(previous_number) + 1, int(number)):
+                        target = f"{prefix}.{interior}" if prefix else str(interior)
+                        yield _ReferenceCandidate(
+                            raw_text=text[previous_start:end], target_kind=kind, target_label=target,
+                            start=offset + previous_start, end=offset + end,
+                            unsafe_reason=unsafe_reason, range_implied=True,
+                        )
+            yield _ReferenceCandidate(
+                raw_text=text[start:end], target_kind=kind, target_label=label,
+                start=offset + start, end=offset + end, unsafe_reason=unsafe_reason,
+            )
+
+
 def _reference_candidates(
     analysis: StructureAnalysis,
     node: StandardNode,
@@ -607,6 +674,7 @@ def _reference_candidates(
     )
     is_etsi = analysis.document.document_id.startswith("etsi-")
     is_flexray = analysis.document.document_id.startswith("flexray-")
+    is_iso = analysis.document.document_id == "iso-11898-1-2024"
     if analysis.document.document_id.startswith("itu-r-"):
         return tuple(sorted(
             (reference for span in node.source_spans for reference in _itu_references(
@@ -625,12 +693,20 @@ def _reference_candidates(
         )
     elif is_flexray:
         explicit_patterns = ()
+    elif is_iso:
+        explicit_patterns = (
+            (EXPLICIT_CLAUSE_RE, NodeKind.CLAUSE),
+            (ISO_SUBCLAUSE_REFERENCE_RE, NodeKind.CLAUSE),
+            (EXPLICIT_ANNEX_RE, NodeKind.CLAUSE),
+        )
     for node_span in node.source_spans:
         text = analysis.text[node_span.start_offset : node_span.end_offset]
         if is_flexray:
             candidates.extend(_flexray_references(analysis, node, text, node_span.start_offset))
             if analysis.document.document_id == FLEXRAY_DOCUMENT_IDS["PCTS10"]:
                 candidates.extend(_flexray_table_references(text, node_span.start_offset))
+        elif is_iso:
+            candidates.extend(_iso_object_references(analysis, node, text, node_span.start_offset))
         for pattern, target_kind in explicit_patterns:
             for match in pattern.finditer(text):
                 target_label = normalize_node_label(match.group("label"))
@@ -705,7 +781,8 @@ def _reference_candidates(
 
     by_span = {}
     for candidate in sorted(candidates, key=lambda item: (item.start, item.end)):
-        by_span.setdefault((candidate.start, candidate.end), candidate)
+        key = (candidate.start, candidate.end, candidate.target_label if candidate.range_implied else None)
+        by_span.setdefault(key, candidate)
     return tuple(by_span.values())
 
 
@@ -720,7 +797,7 @@ def _resolve_reference(
 ) -> CrossReference:
     label_key = candidate.target_label.casefold()
     global_candidates = ()
-    if not analysis.document.document_id.startswith(("flexray-", "itu-r-")) and candidate.target_kind not in {
+    if not analysis.document.document_id.startswith(("flexray-", "itu-r-", "iso-")) and candidate.target_kind not in {
         NodeKind.BIBLIOGRAPHY, NodeKind.EQUATION,
     }:
         global_candidates = global_catalog.get((candidate.target_kind, label_key), ())
@@ -851,7 +928,7 @@ def analyze_semantics(
             if key in catalog:
                 raise ValueError(f"duplicate canonical node after semantics: {node.node_id}")
             catalog[key] = node.node_id
-            if node.kind != NodeKind.DEFINITION and not node.document_id.startswith(("flexray-", "itu-r-")):
+            if node.kind != NodeKind.DEFINITION and not node.document_id.startswith(("flexray-", "itu-r-", "iso-")):
                 global_targets[(node.kind, node.label.casefold())].append(node.node_id)
     global_catalog = {
         key: tuple(sorted(node_ids)) for key, node_ids in global_targets.items()

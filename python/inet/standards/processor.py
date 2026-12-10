@@ -62,6 +62,8 @@ class DocumentProfile:
 # by the structural recognizers.
 IEEE_80211_2024_PDF = "80211-2024.pdf"
 LEGACY_IEEE_80211_2024_PDF = "80211ax-2024.pdf"
+ISO_11898_1_2024_ID = "iso-11898-1-2024"
+ISO_11898_1_2024_PDF = "ISO_11898-1-2024_ed.3_id.86384_Publication_PDF_(en).pdf"
 DOCUMENT_PROFILES = {
     "80211-2016.pdf": DocumentProfile(
         document_id="ieee80211-2016",
@@ -129,6 +131,13 @@ DOCUMENT_PROFILES = {
         title="Recommendation ITU-R M.1371-6",
         revision="6",
         kind=DocumentKind.BASE_STANDARD,
+    ),
+    ISO_11898_1_2024_PDF: DocumentProfile(
+        document_id=ISO_11898_1_2024_ID,
+        title="ISO 11898-1:2024",
+        revision="2024",
+        kind=DocumentKind.BASE_STANDARD,
+        contents_end_page=5,
     ),
 }
 
@@ -422,6 +431,20 @@ def extract_pdf_pages(
                 text = separate_reference_footnotes(
                     pdf_path, number, text.translate(ITU_SYMBOLS), numeric_caption_labels=True,
                 )
+            elif document_id == ISO_11898_1_2024_ID:
+                # The licensed copy adds two separate running watermarks.
+                text = "\n".join(
+                    line.rstrip() for line in text.split("\n")
+                    if not line.lstrip().startswith((
+                        "Copyrighted material licensed to ",
+                        "No further reproduction or distribution permitted.|Printed / viewed by:",
+                    )) and not re.fullmatch(
+                        r"\s*(?:ISO 11898-1:2024\(en\)|© ISO 2024 – All rights reserved)\s*",
+                        line,
+                    )
+                ).strip("\n")
+                # The page folio follows a standalone zero-width footer marker.
+                text = re.sub(r"\n[ \t]*\ufeff\s+(?:\d+|[ivxlcdm]+)$", "", text)
             elif is_flexray:
                 # Preserve line layout and physical page numbering for the contents map.
                 text = "\n".join(
@@ -444,10 +467,14 @@ def extract_pdf_pages(
 
 
 def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.ExtractionRecord:
-    has_itu = any(document.document_id.startswith("itu-r-") for document in documents)
+    document_ids = {document.document_id for document in documents}
+    has_itu = any(document_id.startswith("itu-r-") for document_id in document_ids)
+    version = ITU_EXTRACTOR_VERSION if has_itu else EXTRACTOR_VERSION
+    if ISO_11898_1_2024_ID in document_ids:
+        version += "+iso-11898-1.2"
     return corpus.ExtractionRecord(
         implementation=EXTRACTOR_IMPLEMENTATION,
-        version=ITU_EXTRACTOR_VERSION if has_itu else EXTRACTOR_VERSION,
+        version=version,
         arguments=PDFTOTEXT_ARGS + ("-bbox-layout",),
         tool_versions=(
             ("pdftotext", tool_version("pdftotext")),
@@ -477,6 +504,12 @@ def expected_document(
         cover = extract_pdf_pages(path, (1,), page_count)[0][1]
         if not re.search(r"^\s*Recommendation ITU-R M\.1371-6\s*\(02/2026\)", cover, re.MULTILINE):
             raise ValueError(f"{path.name}: PDF cover does not match {profile.title} (02/2026)")
+    if profile.document_id == ISO_11898_1_2024_ID:
+        cover = extract_pdf_pages(path, (2,), page_count)[0][1]
+        if not re.search(r"^\s*ISO 11898-1\s*$", cover, re.MULTILINE) or not re.search(
+            r"Third edition\s+.*?\b2024-05\b", cover, re.DOTALL
+        ):
+            raise ValueError(f"{path.name}: PDF cover does not match {profile.title} (third edition)")
     if requested_pages and requested_pages[-1] > page_count:
         raise ValueError(
             f"requested PDF page {requested_pages[-1]} exceeds {path.name}'s {page_count} pages"
@@ -488,7 +521,8 @@ def expected_document(
             raise ValueError(f"{path.name}: PDF cover does not match {profile.title} v{profile.revision}")
     return StandardDocument(
         document_id=profile.document_id,
-        title=profile.title if profile.cover_title else information.get("Title") or profile.title,
+        title=(profile.title if profile.cover_title or profile.document_id == ISO_11898_1_2024_ID
+               else information.get("Title") or profile.title),
         revision=profile.revision,
         kind=profile.kind,
         source_path=str(path.resolve()),
@@ -579,7 +613,8 @@ def build(
             if contents_end is None:
                 analysis = analyze_structure(document, pages)
             else:
-                contents_numbers = tuple(range(3, contents_end + 1))
+                contents_start = 4 if document.document_id == ISO_11898_1_2024_ID else 3
+                contents_numbers = tuple(range(contents_start, contents_end + 1))
                 contents = [(number, text) for number, text in pages if number in contents_numbers]
                 if len(contents) != len(contents_numbers):
                     # The contents guide a partial extraction without being included in it.

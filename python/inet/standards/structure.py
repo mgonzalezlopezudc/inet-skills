@@ -85,6 +85,15 @@ FLEXRAY_EPL_GLOSSARY_RE = re.compile(r"^\s*(?P<kind>Table)\s+(?P<label>G-1)\s+(?
 FLEXRAY_BIBLIOGRAPHY_RE = re.compile(
     r"^\s*\[(?P<label>[A-Za-z0-9-]+)\]\s+(?P<title>\S.*)$"
 )
+ISO_CLAUSE_RE = re.compile(r"^\s*(\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)[ \t]+(\S.*)$")
+ISO_ANNEX_CONTENTS_RE = re.compile(r"^\s*Annex ([A-Z]) \((?:normative|informative)\)\s+(\S.*)$")
+ISO_CAPTION_RE = re.compile(r"^\s*(Table|Figure) ((?:[A-Z]\.)?\d+)\s+—\s+(\S.*)$")
+ISO_FORMULA_RE = re.compile(r"(?<=\S)[ \t]{12,}\((\d+)\)$")
+ISO_TERM_NUMBER_RE = re.compile(r"^\s*(3\.\d+)\s*$")
+ISO_SUBCLAUSE_RE = re.compile(
+    r"^ *(\d+(?:\.\d+){2,}|[A-Z](?:\.\d+)+) {1,6}([A-Z].*)$"
+)
+ISO_PRINTED_PAGE_OFFSET = 7
 ITU_SECTION_NUMBER = r"\d+(?:\.\d+)*"
 ITU_CLAUSE_LABEL = rf"A[1-8]-{ITU_SECTION_NUMBER}"
 ITU_CLAUSE_RE = re.compile(rf"^({ITU_CLAUSE_LABEL})(?![.\d])[ \t]*([A-Z].*)$")
@@ -526,6 +535,112 @@ def _layout_heading(
     )
 
 
+def _iso_headings(
+    document: StandardDocument, lines: tuple[_Line, ...], contents_pages: Iterable[tuple[int, str]],
+) -> tuple[tuple[DetectedHeading, ...], tuple[StructureDiagnostic, ...]]:
+    contents = {}
+    for _, text in contents_pages:
+        label = None
+        title_lines = []
+        for line in text.splitlines():
+            page_number = INDEX_LEADER_RE.search(line)
+            heading = line[:page_number.start()] if page_number else line
+            heading = heading.rstrip()
+            match = ISO_CLAUSE_RE.fullmatch(heading) or ISO_ANNEX_CONTENTS_RE.fullmatch(heading)
+            if match:
+                label, title = match.groups()
+                title_lines = [title]
+            elif label and heading.strip():
+                title_lines.append(heading)
+            if page_number and label:
+                physical_page = int(page_number[0].lstrip(".").strip()) + ISO_PRINTED_PAGE_OFFSET
+                contents[label, physical_page] = _clean_title(" ".join(title_lines)).rstrip(".")
+                label = None
+
+    detected = []
+    found = set()
+    contents_labels = {label for label, _ in contents}
+    body_numbers = {line.page.number for line in lines if line.page.region == PageRegion.BODY}
+    terms_start = next((page for label, page in contents if label == "3"), 0)
+    terms_end = next((page for label, page in contents if label == "4"), 0)
+    in_bibliography = False
+    for index, line in enumerate(lines):
+        if line.page.region == PageRegion.INDEX:
+            continue
+        match = ISO_CLAUSE_RE.fullmatch(line.text)
+        annex = ANNEX_RE.fullmatch(line.text)
+        if match or annex:
+            label = annex["label"] if annex else match[1]
+            key = label, line.page.number
+            if title := contents.get(key):
+                actual = _clean_title(match[2]) if match else ""
+                for following in lines[index + 1:index + 5]:
+                    if actual == title or following.page != line.page or not title.startswith(actual):
+                        break
+                    continuation = following.text.strip()
+                    if continuation and not re.fullmatch(r"\((?:normative|informative)\)", continuation):
+                        actual = _clean_title(f"{actual} {continuation}")
+                if actual.rstrip(".") == title:
+                    detected.append(_layout_heading(document, line, NodeKind.CLAUSE, label, title, annex=bool(annex)))
+                    found.add(key)
+                    continue
+        # The contents list only the upper heading levels. Deeper clauses
+        # have a short label gap and a single title column.
+        if subclause := ISO_SUBCLAUSE_RE.fullmatch(line.text):
+            label, title = subclause.groups()
+            root = label.split(".", 1)[0]
+            if root in contents_labels and label not in contents_labels and "   " not in title:
+                detected.append(_layout_heading(document, line, NodeKind.CLAUSE, label, _clean_title(title)))
+                continue
+        if terms_start <= line.page.number <= terms_end and (term := ISO_TERM_NUMBER_RE.fullmatch(line.text)):
+            following = lines[index + 1] if index + 1 < len(lines) else None
+            if following is not None and following.page == line.page and following.text.strip():
+                detected.append(_layout_heading(
+                    document, line, NodeKind.CLAUSE, term[1], _clean_title(following.text),
+                ))
+        elif caption := ISO_CAPTION_RE.fullmatch(line.text):
+            kind = NodeKind.TABLE if caption[1] == "Table" else NodeKind.FIGURE
+            title = caption[3]
+            caption_end = None
+            if kind == NodeKind.FIGURE:
+                # ISO puts the figure caption below the diagram. A wrapped
+                # caption continues on an immediately adjacent centered line.
+                caption_end = line.start_offset + len(line.text.rstrip())
+                if index + 1 < len(lines):
+                    following = lines[index + 1]
+                    if (
+                        following.page == line.page
+                        and following.text.strip()
+                        and len(following.text) - len(following.text.lstrip()) > caption.start(1)
+                        and not ISO_CAPTION_RE.fullmatch(following.text)
+                    ):
+                        title = f"{title} {following.text.strip()}"
+                        caption_end = following.start_offset + len(following.text.rstrip())
+            detected.append(_layout_heading(
+                document, line, kind, caption[2], _clean_title(title), caption_end=caption_end,
+            ))
+        elif formula := ISO_FORMULA_RE.search(line.text):
+            # The right-aligned number locates the formula; layout text can
+            # place other parts of the expression on either side of this row.
+            detected.append(_layout_heading(document, line, NodeKind.EQUATION, formula[1], f"Formula {formula[1]}"))
+        elif line.text.strip() == "Bibliography":
+            in_bibliography = True
+        elif in_bibliography and (reference := ETSI_BIBLIOGRAPHY_RE.fullmatch(line.text)):
+            detected.append(_layout_heading(
+                document, line, NodeKind.BIBLIOGRAPHY, reference["label"], _clean_title(reference["title"]),
+            ))
+    diagnostics = tuple(
+        StructureDiagnostic(
+            code="contents-heading-not-found", severity=DiagnosticSeverity.WARNING,
+            message=f"contents section {label} has no matching heading on PDF page {number}: {title}",
+            document_id=document.document_id,
+        )
+        for (label, number), title in contents.items()
+        if number in body_numbers and (label, number) not in found
+    )
+    return tuple(detected), diagnostics
+
+
 def _itu_candidate_from_line(
     document: StandardDocument, lines: tuple[_Line, ...], index: int,
 ) -> DetectedHeading | None:
@@ -652,6 +767,9 @@ def detect_heading_candidates(
     if document.document_id.startswith("flexray-"):
         contents = ((page.number, page.text) for page in page_records if page.region == PageRegion.INDEX)
         return _flexray_headings(document, lines, contents)[0]
+    if document.document_id == "iso-11898-1-2024":
+        contents = ((page.number, page.text) for page in page_records if page.region == PageRegion.INDEX)
+        return _iso_headings(document, lines, contents)[0]
     return tuple(
         detected
         for index in range(len(lines))
@@ -737,14 +855,21 @@ def _parent_label(label: str) -> str | None:
     return label.rsplit(".", 1)[0]
 
 
-def _itu_table_prose_start(text: str, heading_end: int, section_end: int) -> int | None:
-    # The reviewed ITU layout uses a left-margin paragraph after a blank gap
-    # for prose following a table. Retain aligned rows and explicit table notes.
-    for match in ITU_PROSE_PARAGRAPH_RE.finditer(text, heading_end, section_end):
+def _iso_table_prose_pattern(contents_pages: Iterable[tuple[int, str]]) -> re.Pattern:
+    # The first contents entry and the main text share a left margin.
+    margin = next(
+        (len(match[1]) for _, text in contents_pages
+         if (match := re.search(r"^( *)1[ \t]+\S[^\n]*\.{4,}\s*1[ \t]*$", text, re.MULTILINE))),
+        0,
+    )
+    return re.compile(rf"(?:\n[ \t]*\n|\f) {{{margin}}}(?P<first_line>[A-Z—][^\n\f]*)")
+
+
+def _table_prose_start(pattern: re.Pattern, text: str, heading_end: int, section_end: int) -> int | None:
+    # Keep aligned rows and explicit table notes with the table.
+    for match in pattern.finditer(text, heading_end, section_end):
         first_line = match["first_line"]
-        if not re.search(r"\S[ \t]{3,}\S", first_line) and not re.match(
-            r"(?:NOTE|Notes? (?:to|for))\b", first_line,
-        ):
+        if not re.search(r"\S[ \t]{3,}\S", first_line) and not re.match(r"(?:NOTE|Notes? (?:to|for))\b", first_line):
             return match.start("first_line")
     return None
 
@@ -769,14 +894,18 @@ def analyze_structure(
     diagnostics: list[StructureDiagnostic] = []
     is_flexray = document.document_id.startswith("flexray-")
     is_itu = document.document_id.startswith("itu-r-")
+    is_iso = document.document_id == "iso-11898-1-2024"
+    split_object_prose = is_itu or is_iso
     page_runs: dict[int, int] = {}
-    if is_itu:
+    if split_object_prose:
         for page in page_records:
             page_runs[page.number] = page_runs.get(page.number - 1, page.number)
-    if is_flexray:
+    if is_flexray or is_iso:
         if contents_pages is None:
             contents_pages = ((page.number, page.text) for page in page_records if page.region == PageRegion.INDEX)
-        detected, heading_diagnostics = _flexray_headings(document, lines, contents_pages)
+        headings = _iso_headings if is_iso else _flexray_headings
+        contents_pages = tuple(contents_pages)
+        detected, heading_diagnostics = headings(document, lines, contents_pages)
         diagnostics.extend(heading_diagnostics)
     else:
         detected = tuple(
@@ -808,7 +937,7 @@ def analyze_structure(
             if item.index_evidence:
                 classifications[index] = OccurrenceClassification.INDEX_ENTRY
                 continue
-            reviewed_clause = kind == NodeKind.CLAUSE and (is_flexray or is_itu)
+            reviewed_clause = kind == NodeKind.CLAUSE and (is_flexray or is_itu or is_iso)
             rejection = None if reviewed_clause else _local_rejection(item)
             if rejection is not None:
                 classifications[index] = OccurrenceClassification.REJECTED
@@ -927,8 +1056,12 @@ def analyze_structure(
         key=lambda index: detected[index].candidate.span.start_offset,
     )
     node_spans: dict[str, list[SourceSpan]] = defaultdict(list)
-    itu_prose_owner = None
-    itu_prose_run = None
+    prose_owner = None
+    prose_run = None
+    iso_table_prose = _iso_table_prose_pattern(contents_pages) if is_iso else None
+    iso_bibliography = next(
+        (page for page in page_records if page.text.lstrip().startswith("Bibliography\n")), None,
+    ) if is_iso else None
     for boundary_index, index in enumerate(body_boundary_indexes):
         classification = classifications[index]
         if classification not in {
@@ -942,20 +1075,25 @@ def analyze_structure(
             if boundary_index + 1 < len(body_boundary_indexes)
             else len(text)
         )
-        if is_itu:
+        if iso_bibliography is not None:
+            if candidate.span.pdf_page_start < iso_bibliography.number:
+                requested_end = min(requested_end, iso_bibliography.start_offset)
+            elif candidate.kind == NodeKind.BIBLIOGRAPHY:
+                requested_end = min(requested_end, iso_bibliography.end_offset)
+        if split_object_prose:
             start = candidate.span.start_offset
             # A centered heading on the next page can leave only indentation
             # from that page in this node. Keep the span on its content pages.
             requested_end = start + len(text[start:requested_end].rstrip())
         requested_end = max(requested_end, candidate.span.end_offset)
         node_id = node_id_by_key[(candidate.kind, candidate.label)]
-        if is_itu:
+        if split_object_prose:
             run = page_runs[candidate.span.pdf_page_start]
-            if run != itu_prose_run:
-                itu_prose_owner = None
-                itu_prose_run = run
+            if run != prose_run:
+                prose_owner = None
+                prose_run = run
             if candidate.kind == NodeKind.CLAUSE:
-                itu_prose_owner = node_id
+                prose_owner = node_id
         span = _section_span(
             document, text, page_records, candidate.span.start_offset, requested_end,
         )
@@ -964,7 +1102,7 @@ def analyze_structure(
         if caption_end is not None:
             tail = text[caption_end:span.end_offset]
             description = tail.lstrip()
-            if ITU_FIGURE_STEP_RE.match(description):
+            if is_itu and ITU_FIGURE_STEP_RE.match(description):
                 # Annex 5 labels each sequence diagram above the image and
                 # prints its numbered step description below it.
                 paragraph_end = re.search(r"\n[ \t]*\n|\f", description)
@@ -976,13 +1114,14 @@ def analyze_structure(
             if tail.strip():
                 prose_start = caption_end + len(tail) - len(tail.lstrip())
             requested_end = min(requested_end, caption_end)
-        elif is_itu and candidate.kind == NodeKind.TABLE:
-            prose_start = _itu_table_prose_start(text, candidate.span.end_offset, span.end_offset)
+        elif split_object_prose and candidate.kind == NodeKind.TABLE:
+            pattern = iso_table_prose if is_iso else ITU_PROSE_PARAGRAPH_RE
+            prose_start = _table_prose_start(pattern, text, candidate.span.end_offset, span.end_offset)
             if prose_start is not None:
                 start = candidate.span.start_offset
                 requested_end = start + len(text[start:prose_start].rstrip())
-        if prose_start is not None and itu_prose_owner is not None:
-            node_spans[itu_prose_owner].append(
+        if prose_start is not None and prose_owner is not None:
+            node_spans[prose_owner].append(
                 _section_span(document, text, page_records, prose_start, span.end_offset)
             )
         if requested_end < span.end_offset:
@@ -995,6 +1134,7 @@ def analyze_structure(
         for index in canonical_order
         if detected[index].candidate.kind == NodeKind.CLAUSE
     }
+    iso_container_labels = {_parent_label(label) for label in canonical_clause_by_label} if is_iso else set()
     preceding_clause_id: str | None = None
     preceding_run = None
     for index in canonical_order:
@@ -1006,7 +1146,7 @@ def analyze_structure(
         )
 
         parent_id: str | None = None
-        if is_itu:
+        if split_object_prose:
             run = page_runs[candidate.span.pdf_page_start]
             if run != preceding_run:
                 preceding_clause_id = None
@@ -1035,11 +1175,17 @@ def analyze_structure(
                         )
                     )
             preceding_clause_id = node_ids[index]
-        else:
+        elif not (is_iso and candidate.kind == NodeKind.BIBLIOGRAPHY):
             parent_id = preceding_clause_id
 
         size = sum(span.end_offset - span.start_offset for span in section_spans)
-        if size < tiny_node_characters and candidate.kind != NodeKind.EQUATION:
+        # ISO figure locators contain captions, and a container clause can
+        # consist of a heading followed immediately by its first subclause.
+        short_iso_heading = is_iso and (
+            candidate.kind == NodeKind.FIGURE
+            or (candidate.kind == NodeKind.CLAUSE and candidate.label in iso_container_labels)
+        )
+        if size < tiny_node_characters and candidate.kind != NodeKind.EQUATION and not short_iso_heading:
             diagnostics.append(
                 StructureDiagnostic(
                     code="tiny-node",
