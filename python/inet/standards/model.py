@@ -92,7 +92,7 @@ def normalize_node_label(label: str) -> str:
 
 def reference_display_text(document_id: str, source_text: str) -> str:
     # These document layouts permit references broken across PDF lines.
-    if document_id.startswith(("etsi-", "flexray-", "itu-r-")):
+    if document_id.startswith(("etsi-", "flexray-", "itu-r-", "iso-")):
         return " ".join(source_text.split())
     return source_text
 

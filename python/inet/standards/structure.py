@@ -88,7 +88,7 @@ FLEXRAY_BIBLIOGRAPHY_RE = re.compile(
 ISO_CLAUSE_RE = re.compile(r"^\s*(\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)[ \t]+(\S.*)$")
 ISO_ANNEX_CONTENTS_RE = re.compile(r"^\s*Annex ([A-Z]) \((?:normative|informative)\)\s+(\S.*)$")
 ISO_CAPTION_RE = re.compile(r"^\s*(Table|Figure) ((?:[A-Z]\.)?\d+)\s+—\s+(\S.*)$")
-ISO_FORMULA_RE = re.compile(r"(?<=\S)[ \t]{12,}\((\d+)\)$")
+ISO_FORMULA_RE = re.compile(r"(?<=\S)[ \t]{12,}\(((?:[A-Z]\.)?\d+)\)$")
 ISO_TERM_NUMBER_RE = re.compile(r"^\s*(3\.\d+)\s*$")
 ISO_SUBCLAUSE_RE = re.compile(
     r"^ *(\d+(?:\.\d+){2,}|[A-Z](?:\.\d+)+) {1,6}([A-Z].*)$"
@@ -567,6 +567,10 @@ def _iso_headings(
     for index, line in enumerate(lines):
         if line.page.region == PageRegion.INDEX:
             continue
+        # The Introduction occupies the last front-matter page in this edition.
+        if line.page.number == ISO_PRINTED_PAGE_OFFSET and line.text.strip() == "Introduction":
+            detected.append(_layout_heading(document, line, NodeKind.CLAUSE, "introduction", "Introduction"))
+            continue
         match = ISO_CLAUSE_RE.fullmatch(line.text)
         annex = ANNEX_RE.fullmatch(line.text)
         if match or annex:
@@ -593,11 +597,16 @@ def _iso_headings(
                 detected.append(_layout_heading(document, line, NodeKind.CLAUSE, label, _clean_title(title)))
                 continue
         if terms_start <= line.page.number <= terms_end and (term := ISO_TERM_NUMBER_RE.fullmatch(line.text)):
-            following = lines[index + 1] if index + 1 < len(lines) else None
-            if following is not None and following.page == line.page and following.text.strip():
-                detected.append(_layout_heading(
-                    document, line, NodeKind.CLAUSE, term[1], _clean_title(following.text),
-                ))
+            for following_index in range(index + 1, len(lines)):
+                following = lines[following_index]
+                if following.page != line.page or ISO_TERM_NUMBER_RE.fullmatch(following.text):
+                    break
+                if following.text.strip():
+                    if not ISO_CLAUSE_RE.fullmatch(following.text):
+                        detected.append(_layout_heading(
+                            document, line, NodeKind.CLAUSE, term[1], _clean_title(following.text),
+                        ))
+                    break
         elif caption := ISO_CAPTION_RE.fullmatch(line.text):
             kind = NodeKind.TABLE if caption[1] == "Table" else NodeKind.FIGURE
             title = caption[3]
@@ -865,10 +874,17 @@ def _iso_table_prose_pattern(contents_pages: Iterable[tuple[int, str]]) -> re.Pa
     return re.compile(rf"(?:\n[ \t]*\n|\f) {{{margin}}}(?P<first_line>[A-Z—][^\n\f]*)")
 
 
-def _table_prose_start(pattern: re.Pattern, text: str, heading_end: int, section_end: int) -> int | None:
+def _table_prose_start(
+    pattern: re.Pattern, text: str, heading_end: int, section_end: int, *,
+    standalone_notes_are_prose: bool = False,
+) -> int | None:
     # Keep aligned rows and explicit table notes with the table.
     for match in pattern.finditer(text, heading_end, section_end):
         first_line = match["first_line"]
+        if standalone_notes_are_prose and re.match(r"NOTE[ \t]+\S", first_line):
+            # The ISO table note is contiguous with the rows. A blank gap
+            # and the clause margin place a standalone note outside the table.
+            return match.start("first_line")
         if not re.search(r"\S[ \t]{3,}\S", first_line) and not re.match(r"(?:NOTE|Notes? (?:to|for))\b", first_line):
             return match.start("first_line")
     return None
@@ -1116,7 +1132,10 @@ def analyze_structure(
             requested_end = min(requested_end, caption_end)
         elif split_object_prose and candidate.kind == NodeKind.TABLE:
             pattern = iso_table_prose if is_iso else ITU_PROSE_PARAGRAPH_RE
-            prose_start = _table_prose_start(pattern, text, candidate.span.end_offset, span.end_offset)
+            prose_start = _table_prose_start(
+                pattern, text, candidate.span.end_offset, span.end_offset,
+                standalone_notes_are_prose=is_iso,
+            )
             if prose_start is not None:
                 start = candidate.span.start_offset
                 requested_end = start + len(text[start:prose_start].rstrip())

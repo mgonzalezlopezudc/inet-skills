@@ -471,7 +471,7 @@ def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.Extr
     has_itu = any(document_id.startswith("itu-r-") for document_id in document_ids)
     version = ITU_EXTRACTOR_VERSION if has_itu else EXTRACTOR_VERSION
     if ISO_11898_1_2024_ID in document_ids:
-        version += "+iso-11898-1.2"
+        version += "+iso-11898-1.7"
     return corpus.ExtractionRecord(
         implementation=EXTRACTOR_IMPLEMENTATION,
         version=version,

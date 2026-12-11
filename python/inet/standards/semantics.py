@@ -60,7 +60,7 @@ EXPLICIT_ANNEX_RE = re.compile(
     r"\b[Aa][Nn][Nn][Ee][Xx][ \t]+(?P<label>[A-Z]{1,2}(?:\.\d+)*)(?!\w|\.\d)",
 )
 ISO_OBJECT_LABEL = r"(?:[A-Z]\.)?\d{1,3}(?!\w|\.\d)"
-ISO_FORMULA_LABEL = r"\(\d{1,3}\)"
+ISO_FORMULA_LABEL = rf"\({ISO_OBJECT_LABEL}\)"
 ISO_OBJECT_REFERENCE_RE = re.compile(
     rf"\b(?:(?P<name>Tables?|Figures?)\s+(?P<object>{ISO_OBJECT_LABEL})"
     rf"|Formula(?:e|s)?\s+(?P<formula>{ISO_FORMULA_LABEL}))",
@@ -74,6 +74,9 @@ ISO_SUBCLAUSE_REFERENCE_RE = re.compile(
     re.IGNORECASE,
 )
 ISO_DEFINITION_RE = re.compile(r"^3\.\d+\s*\n[ \t]*(?P<term>[^\n]+)\n\s*\S")
+ISO_DEFINITION_ABBREVIATION_RE = re.compile(
+    r"\n(?:[ \t]*\n)*[ \t]*(?P<abbreviation>[A-Z][A-Z0-9]+)[ \t]*\n[ \t]*\S",
+)
 ITU_CLAUSE_REFERENCE_RE = re.compile(rf"(?<![\w.-])(A[1-8]-[ \t\n]*{ITU_SECTION_NUMBER})(?!\w|\.\d)")
 ITU_SHORT_CLAUSE_RE = re.compile(r"§+[ \t\n]*(\d+(?:\.[ \t]*\d+)+)(?!\w|\.\d)")
 ITU_OBJECT_NUMBER = r"\d{1,3}(?!\w|[.-]\d)"
@@ -171,14 +174,41 @@ ETSI_CLAUSE_RE = re.compile(
     r"\b(?:clauses?|subclauses?)\s+(?P<label>(?:\d{1,2}|[A-Z](?=\.\d))(?:\.\d+)*)"
     r"(?!\w|\.\d)", re.IGNORECASE
 )
+CLAUSE_REFERENCE_CUES = (
+    r"see|defined in|described in|specified in|according to|procedures? (?:in|of)|rules? (?:in|of)"
+)
 CUE_REFERENCE_RE = re.compile(
-    r"\b(?:see|defined in|described in|specified in|according to|"
-    r"procedures? (?:in|of)|rules? (?:in|of))\s+"
+    rf"\b(?:{CLAUSE_REFERENCE_CUES})\s+"
     rf"(?P<series>{CLAUSE_LABEL_PATTERN}"
     rf"(?:\s*,\s*(?:and\s+)?{CLAUSE_LABEL_PATTERN})*)",
     re.IGNORECASE,
 )
 CLAUSE_LABEL_RE = re.compile(CLAUSE_LABEL_PATTERN)
+ISO_CLAUSE_LABEL = rf"(?:{CLAUSE_LABEL_PATTERN}|[A-Z](?:\.\d+)+)"
+ISO_CLAUSE_TOKEN = rf"{ISO_CLAUSE_LABEL}(?!\w|\.\d)"
+ISO_CLAUSE_TOKEN_RE = re.compile(ISO_CLAUSE_TOKEN, re.IGNORECASE)
+ISO_CLAUSE_CUES = CLAUSE_REFERENCE_CUES.replace(" ", r"\s+")
+ISO_CLAUSE_CITATION_RE = re.compile(
+    rf"\b(?:{ISO_CLAUSE_CUES}|shown\s+in|given\s+in|as\s+in"
+    r"|see\s+suspend\s+transmission\s+in|specification\s+of\s+FBFF\s+in)\s+"
+    rf"(?P<series>{ISO_CLAUSE_TOKEN}"
+    rf"(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:in\s+)?{ISO_CLAUSE_TOKEN})*)",
+    re.IGNORECASE,
+)
+ISO_TERM_REFERENCE_RE = re.compile(r"\((?P<label>3\.\d{1,2})\)")
+ISO_CLAUSE_SUBJECT_RE = re.compile(
+    rf"(?<![\w.])(?P<label>{ISO_CLAUSE_LABEL})"
+    r"(?=\s+(?:specifies|describes|defines)\b)",
+    re.IGNORECASE,
+)
+ISO_RULE_REFERENCE_RE = re.compile(
+    rf"\brules?\s+[a-z]\)\s+(?:in|of)\s+(?P<label>{ISO_CLAUSE_LABEL})(?!\w|\.\d)",
+    re.IGNORECASE,
+)
+ISO_CLAUSE_COLUMN_HEADER_RE = re.compile(r"^.*[ \t]{3,}Described in subclause[ \t]*$", re.MULTILINE)
+ISO_CLAUSE_COLUMN_ROW_RE = re.compile(
+    rf"^[ \t]*\S.*[ \t]{{3,}}(?P<label>{ISO_CLAUSE_LABEL})[ \t]*$", re.MULTILINE,
+)
 STANDARD_DESIGNATION = (
     r"(?:IEEE(?:[ \t]+Std)?[ \t]+\d+(?:\.\d+)*[a-zA-Z]*(?:[-\u2010\u2011]\s*\d{4})?"
     r"|ISO(?:/IEC)?[ \t]+\d+(?:-\d+)*(?::\d{4})?"
@@ -315,6 +345,8 @@ def _definition_nodes(
                         parent_span.start_offset + len(text),
                     )
                     candidates.append((term, span, parent.node_id))
+                    if abbreviation := ISO_DEFINITION_ABBREVIATION_RE.match(text, match.end("term")):
+                        candidates.append((abbreviation["abbreviation"], span, parent.node_id))
                 continue
             for start, end, paragraph in _paragraphs(
                 analysis.text, parent_span.start_offset, parent_span.end_offset
@@ -650,14 +682,33 @@ def _iso_object_references(
                     for interior in range(int(previous_number) + 1, int(number)):
                         target = f"{prefix}.{interior}" if prefix else str(interior)
                         yield _ReferenceCandidate(
-                            raw_text=text[previous_start:end], target_kind=kind, target_label=target,
+                            raw_text=reference_display_text(analysis.document.document_id, text[previous_start:end]),
+                            target_kind=kind, target_label=target,
                             start=offset + previous_start, end=offset + end,
                             unsafe_reason=unsafe_reason, range_implied=True,
                         )
             yield _ReferenceCandidate(
-                raw_text=text[start:end], target_kind=kind, target_label=label,
+                raw_text=reference_display_text(analysis.document.document_id, text[start:end]),
+                target_kind=kind, target_label=label,
                 start=offset + start, end=offset + end, unsafe_reason=unsafe_reason,
             )
+
+
+def _iso_clause_column_references(text: str, offset: int) -> Iterable[_ReferenceCandidate]:
+    header = ISO_CLAUSE_COLUMN_HEADER_RE.search(text)
+    if header is None:
+        return
+    # Read consecutive rows under the explicit clause-reference column.
+    cursor = header.end()
+    while text[cursor:cursor + 1] == "\n":
+        row = ISO_CLAUSE_COLUMN_ROW_RE.match(text, cursor + 1)
+        if row is None:
+            break
+        yield _ReferenceCandidate(
+            raw_text=row["label"], target_kind=NodeKind.CLAUSE, target_label=row["label"],
+            start=offset + row.start("label"), end=offset + row.end("label"),
+        )
+        cursor = row.end()
 
 
 def _reference_candidates(
@@ -697,8 +748,12 @@ def _reference_candidates(
         explicit_patterns = (
             (EXPLICIT_CLAUSE_RE, NodeKind.CLAUSE),
             (ISO_SUBCLAUSE_REFERENCE_RE, NodeKind.CLAUSE),
+            (ISO_RULE_REFERENCE_RE, NodeKind.CLAUSE),
             (EXPLICIT_ANNEX_RE, NodeKind.CLAUSE),
+            (ISO_CLAUSE_SUBJECT_RE, NodeKind.CLAUSE),
         )
+        if node.kind == NodeKind.CLAUSE and node.label.startswith("3."):
+            explicit_patterns += ((ISO_TERM_REFERENCE_RE, NodeKind.CLAUSE),)
     for node_span in node.source_spans:
         text = analysis.text[node_span.start_offset : node_span.end_offset]
         if is_flexray:
@@ -707,8 +762,17 @@ def _reference_candidates(
                 candidates.extend(_flexray_table_references(text, node_span.start_offset))
         elif is_iso:
             candidates.extend(_iso_object_references(analysis, node, text, node_span.start_offset))
+            if node.kind == NodeKind.TABLE and node.label == "C.1":
+                candidates.extend(_iso_clause_column_references(text, node_span.start_offset))
+        explicit_clauses = {}
         for pattern, target_kind in explicit_patterns:
             for match in pattern.finditer(text):
+                if is_iso and target_kind == NodeKind.CLAUSE:
+                    # Preserve the more explicit wording when two patterns
+                    # find the same printed clause number.
+                    label_span = match.span("label")
+                    if label_span in explicit_clauses:
+                        continue
                 target_label = normalize_node_label(match.group("label"))
                 absolute_start = node_span.start_offset + match.start()
                 absolute_end = node_span.start_offset + match.end()
@@ -747,6 +811,8 @@ def _reference_candidates(
                                 etsi_designation = name, version or cited[1]
                         elif etsi_designation is None:
                             unsafe_reason = "object reference is qualified by a bibliography entry"
+                if is_iso and target_kind == NodeKind.CLAUSE:
+                    explicit_clauses[label_span] = len(candidates)
                 candidates.append(
                     _ReferenceCandidate(
                         raw_text=reference_display_text(analysis.document.document_id, match.group()),
@@ -759,22 +825,36 @@ def _reference_candidates(
                     )
                 )
 
-        for match in CUE_REFERENCE_RE.finditer(text):
+        cue_pattern = ISO_CLAUSE_CITATION_RE if is_iso else CUE_REFERENCE_RE
+        token_pattern = ISO_CLAUSE_TOKEN_RE if is_iso else CLAUSE_LABEL_RE
+        for match in cue_pattern.finditer(text):
             series = match.group("series")
             series_start = node_span.start_offset + match.start("series")
-            for label_match in CLAUSE_LABEL_RE.finditer(series):
+            series_reason = None
+            if is_iso:
+                # A qualifier following an ISO citation list applies to the whole list.
+                series_reason = _unsafe_reference_reason(
+                    analysis, series_start, series_start + len(series), NodeKind.CLAUSE, series,
+                )
+            for label_match in token_pattern.finditer(series):
                 absolute_start = series_start + label_match.start()
                 absolute_end = series_start + label_match.end()
+                label_span = (absolute_start - node_span.start_offset, absolute_end - node_span.start_offset)
+                if (explicit_index := explicit_clauses.get(label_span)) is not None:
+                    explicit = candidates[explicit_index]
+                    if series_reason and explicit.unsafe_reason is None:
+                        candidates[explicit_index] = replace(explicit, unsafe_reason=series_reason)
+                    continue
+                label = normalize_node_label(label_match.group())
                 candidates.append(
                     _ReferenceCandidate(
                         raw_text=label_match.group(),
                         target_kind=NodeKind.CLAUSE,
-                        target_label=normalize_node_label(label_match.group()),
+                        target_label=label,
                         start=absolute_start,
                         end=absolute_end,
-                        unsafe_reason=_unsafe_reference_reason(
-                            analysis, absolute_start, absolute_end, NodeKind.CLAUSE,
-                            normalize_node_label(label_match.group()),
+                        unsafe_reason=series_reason or _unsafe_reference_reason(
+                            analysis, absolute_start, absolute_end, NodeKind.CLAUSE, label,
                         ),
                     )
                 )
