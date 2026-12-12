@@ -15,7 +15,7 @@ Compare an existing commit with its immediate parent and an uncommitted implemen
 
 ## Write descriptions for human review
 
-Write for a reviewer who knows the domain and is new to the change. Explain the problem, trigger, mechanism, and resulting behavior without assuming the reader has seen the diff. Introduce implementation details through their roles. Use real examples where available and label hypothetical ones.
+Write for a reviewer who knows the domain and is new to the change. Explain the trigger, mechanism, and resulting behavior in terms of the affected roles.
 
 In a PR, list commits in review order with links and explain each contribution and the behavior its tests cover. Place an individual Mermaid diagram beside each described test, including controls. Show the setup, stimulus, and observation. Put command details and run records after the explanation or link them from the evidence section.
 
@@ -29,7 +29,7 @@ A parent build error or missing fixture API establishes an execution gap. Record
 
 ## Publish an authorized pull request change
 
-If the GitHub connector returns `403 Resource not accessible by integration` for an authorized PR create or edit, check the remote state before retrying with an authenticated `gh` account that has the required access. The create example uses a branch in the target repository. For a personal fork, pass `--head "$fork_owner:$branch"`. The qualifier accepts a user account.
+If the GitHub connector returns `403 Resource not accessible by integration` for an authorized PR create or edit, check the remote state before retrying with an authenticated `gh` account. Look up PR numbers with `gh pr list --repo "$repo" --head "$branch"` and verify the source owner and base on the matching PR. The list filter takes a bare branch name for forks too. For creation from a personal fork, pass `--head "$fork_owner:$branch"`. A branch in the target repository uses the bare form below.
 
 ```sh
 gh pr create --repo "$repo" --base "$base" --head "$branch" \

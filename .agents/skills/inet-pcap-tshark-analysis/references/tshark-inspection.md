@@ -1,26 +1,10 @@
-## Contents
-
-* Validate and scope the capture
-* Export a packet timeline
-* Correlate with simulation evidence
-* Analyze TCP exchanges
-* Diagnose missing fields
-
 ## Validate and scope the capture
 
-Inspect the file before drawing conclusions:
-
 ```sh
-capinfos "$PCAP"
-tshark -n -r "$PCAP" -c 20
 tshark -n -q -r "$PCAP" -z io,phs
 ```
 
 Use `-Y` for offline display filters and `-V -x` for selected full decodes. When combined with `-Y`, `-c` caps input packets read, including packets filtered out. [TShark manual](https://www.wireshark.org/docs/man-pages/tshark.html)
-
-```sh
-tshark -n -r "$PCAP" -Y 'frame.number == 12' -V -x
-```
 
 ## Export a packet timeline
 
@@ -54,7 +38,7 @@ tshark \
   -e _ws.col.Info
 ```
 
-Remove irrelevant fields and add protocol-specific sequence, flag, or identifier fields. Empty fields may mean the captured representation lacks that protocol layer; do not interpret them as zero.
+An empty field can indicate that the captured representation lacks the protocol layer.
 
 ## Correlate with simulation evidence
 
@@ -84,10 +68,10 @@ tshark -n -q -r "$PCAP" -z "follow,tcp,ascii,$STREAM"
 
 ## Diagnose missing fields
 
-Confirm unfamiliar fields against the dissector field table:
+Find exact field names before adding unfamiliar `-e` arguments. One unrecognized name aborts the export. Generated display columns such as `_ws.col.Info` can work even when absent from the registration table. Set `field_prefix` to the protocol prefix or field stem.
 
 ```sh
-tshark -G fields | rg 'frame\.time_epoch|tcp\.seq|wlan\.fc\.retry'
+tshark -G fields | awk -F '\t' -v prefix="$field_prefix" '$1 == "F" && index($3, prefix) == 1 {print $3}'
 ```
 
 If frames decode only as `Data` or expected fields are absent:

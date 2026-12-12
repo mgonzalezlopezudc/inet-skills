@@ -15,13 +15,19 @@ Record the one-to-one replay plan, [scoped test selectors](../inet-opp-repl/SKIL
 
 ## Replay and verify
 
-Rebase a new branch from `topic` onto pinned `main`. Abort the simple workflow on a conflict. Check that `main` is an ancestor of the result, the resulting topic range contains no merges, and
+In the reconstruction worktree, check out a new branch at pinned `topic`. Replay exactly the commits after pinned `base`:
+
+```sh
+git rebase --empty=stop --onto "$main" "$base"
+```
+
+A conflict or a commit that becomes empty requires investigation before continuing. Check that `main` is an ancestor of the result, the resulting topic range has no merges, and
 
 ```sh
 git range-diff "$base..$topic" "$main..$target"
 ```
 
-shows an equal pair at the same ordinal for every commit. New, removed, reordered, or changed pairs require investigation before building.
+shows an equal pair at the same ordinal for every commit. A successful `range-diff` exit status only means it produced the comparison.
 
 Walk the rebased commits oldest to newest in one [incremental build workspace](../../references/incremental-builds.md). Apply the active per-commit requirements and record both SHAs, scoped build/test outcome, and evidence path. Attribute the result to the topic, the upstream control, or their combination. Run the union of directly related cases at `target` and audit the series with [inet-pull-request-authoring](../inet-pull-request-authoring/SKILL.md).
 

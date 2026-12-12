@@ -5,7 +5,7 @@ description: Run INET protocol suites under tests/protocol with opp_run_protocol
 
 # Run INET protocol tests
 
-Use the checkout's gate and standard-derived testing guides for mode, build freshness, evidence records, and eligibility for expected failures. For tests from an implementation plan, check the project map's series and testing rules for required companion artifacts. See [project guidance discovery](../../references/project-guidance-discovery.md).
+Use the checkout's gate and standard-derived testing guides and the protocol harness `AUTHORING.md`. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
 ## Check the active implementation
 
@@ -13,18 +13,15 @@ The current `inet.opp` selects direct children of `tests/protocol/` as suite roo
 
 ## Prepare the environment and library
 
-Run from the INET root with `--load . -p inet`. If the checkout has no `inet.opp`, use `--load @opp -p inet` with `INET_ROOT` pointing at it. The runner builds INET by default. Use `--no-build` with current INET binaries for the requested mode. Support libraries and test executables can still build. See [command execution](../../references/command-execution.md).
+Run from the INET root with `--load ./inet.opp -p inet`. If it has no `inet.opp`, use `--load @opp -p inet` with `INET_ROOT` pointing at it. [Check the active runner](../../references/command-execution.md#check-the-active-opp_repl-runner) before selecting cases. With `--no-build`, it still builds test executables and support libraries and needs a current INET library in the selected mode.
 
 ## Select and run tests
 
 For a diff-based run, use the protocol map to preview the affected test files. [Test map workflow](../../references/coverage-repository.md#select-tests-for-a-change)
 
 ```bash
-# One test
-opp_run_protocol_tests --load . -p inet -m debug -w wifi -f 'N_BlockAck\.test$'
-
-# Tests under the 802.11n subdirectory
-opp_run_protocol_tests --load . -p inet -m debug -w wifi -f '/11n/'
+opp_run_protocol_tests --load ./inet.opp -p inet -m debug \
+  -w '^tests/protocol/wifi$' -f 'N_BlockAck\.test$'
 ```
 
 `-w` matches the test folder, suite root, or source directory. Use `-w '^tests/protocol/wifi$'` for an exact suite match. `-f` matches the full discovered `.test` path. Both search regexes. Omit `-f` to select the whole suite, and omit both filters for the full category. Use `--dry-run` to check selection.
@@ -41,13 +38,7 @@ Generation extracts these tests into `<suite>/work/<test-basename>/`, even if th
 
 A `%testprog` directive selects an external test program. The runner generates the test files but skips `opp_makemake` and compilation of a test executable. It extracts these tests into `<source-directory>/work/<test-basename>/`. For example, a nested TCP test with `%testprog` uses its source directory's `work/`, not the suite root's `work/`.
 
-If `opp_test --help` fails in `OppFormatter._format_actions_usage` on Python 3.14, read the active installation's argument definitions directly:
-
-```sh
-rg -n 'parser\.add_argument\(' "$OMNETPP_ROOT/python/omnetpp/test.py"
-```
-
-`opp_test` supports `gen`, `run`, and `check`. Look for generated `test.out` and `test.err` under `work/` and copy them before rerunning. Use `--keep-output all` when the `opp_repl` wrapper lists `all` as a supported value. Older wrappers reject that option. Use the wrapper's `--log-file` for command logs and `--result-file` for a JSON report when available.
+See [native test reruns](../../references/command-execution.md#rerun-a-native-omnet-test) for output retention, simulator arguments, and the Python 3.14 help failure.
 
 The current `inet.opp` selects `tests/protocol/lib` and library name `protocoltest` for protocol suites. The runner builds that support library before execution, including with `--no-build`. Inspect the loaded description when the support library differs. Preserve generated diagnostics before another run; the runner clears test work directories before execution.
 
@@ -58,7 +49,8 @@ Run one protocol runner at a time per worktree when invocations share generated 
 Rerun the failing selection serially with command logging:
 
 ```bash
-opp_run_protocol_tests --load . -p inet -m debug -w wifi -f 'N_BlockAck\.test$' \
+opp_run_protocol_tests --load ./inet.opp -p inet -m debug \
+    -w '^tests/protocol/wifi$' -f 'N_BlockAck\.test$' \
     --no-concurrent -l INFO -L INFO --log-file protocol-blockack.log
 ```
 

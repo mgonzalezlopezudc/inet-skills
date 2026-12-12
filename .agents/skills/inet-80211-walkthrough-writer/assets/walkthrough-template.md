@@ -44,19 +44,7 @@
 
 ## [author] Reproduction
 
-Run from the INET repository root:
-
-```sh
-python3 examples/ieee80211/analysis/wifi_analysis.py inspect <scenario>
-python3 examples/ieee80211/analysis/wifi_analysis.py run <scenario> \
-  --evidence both --runs 5 --session-id <YYYYMMDDTHHMMSSZ>
-python3 examples/ieee80211/analysis/wifi_analysis.py report <scenario> \
-  --session-id <YYYYMMDDTHHMMSSZ>
-python3 examples/ieee80211/analysis/wifi_analysis.py publish <scenario> \
-  --session-id <YYYYMMDDTHHMMSSZ> --update
-```
-
-<Record the actual suite options, session, configurations, runs, seeds, result directory, and exit status.>
+<Record the commands run from the INET root, session, configurations, runs, seeds, result directory, and exit status.>
 
 ## [author] Scalar and vector analysis
 

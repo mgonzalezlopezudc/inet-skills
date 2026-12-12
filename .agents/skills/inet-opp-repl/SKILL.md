@@ -9,26 +9,26 @@ Use the checkout's gate guidance for category and scope. See [project guidance d
 
 ## Capability and command discovery
 
-Run the selected command from the INET root with `--load . -p inet` to use its `inet.opp`. If that file is absent, use `--load @opp -p inet` with `INET_ROOT` pointing at the intended checkout. See [command execution](../../references/command-execution.md) for loading the environment.
+Run from the INET root with `--load ./inet.opp -p inet`. If the file is absent, use `--load @opp -p inet` with `INET_ROOT` pointing at the intended checkout. [Command execution](../../references/command-execution.md)
 
-If the checkout uses a newer aspect such as `sim_time_limits` or a CI selector missing locally, use the `opp_repl` revision selected by the checkout's workflow. Verify the specific command with `command -v` and the module with `python3 -c 'import opp_repl; print(opp_repl.__file__)'`. An `unknown aspect(s) ['sim_time_limits']` error identifies the incompatible runner before tests execute. Keep the project recipe intact.
+Before map-based execution or loading an `inet.opp` with `sim_time_limits`, [check the active runner](../../references/command-execution.md#check-the-active-opp_repl-runner).
 
 If a required check cannot run, report `NOT_RUN` with the missing capability. For the adapter, supply `--not-run-reason '<missing capability>'`.
 
 ## Select tests for a change
 
-Use explicit selectors for requested configurations and for the cases that exercise the changed contract. Use a recent map for the required kind to find candidate cases and run the regression cases selected for the change. Trace NED and feature configuration where the map has gaps. Record how each focused case reaches the changed contract. [Test map workflow](../../references/coverage-repository.md#select-tests-for-a-change)
+Use the map for the required kind to find affected cases. Use explicit selectors for focused evidence, including new cases and effective NED configurations absent from the map. [Test map workflow](../../references/coverage-repository.md#select-tests-for-a-change)
 
 ## Match controls
 
 Pin the source SHAs or retained result sets. Match configuration, run, seed, simulation time limit, build mode, and ingredients across controls. Reuse an identical control and record the roles it fills. Preserve control failures and investigate them independently of candidate failures.
 
-Keep the baseline identity and coverage map revision alongside the log, exit status, and report supplied through `--result-file`. Copy needed diagnostics out of temporary result directories before cleanup.
-
 ## Result facts
+
+Pass `--result-file "$result_json"` with a fresh path for each run. `--result-file -` can mix JSON and progress text on stdout. A setup error can exit before writing the JSON, so retain the log and exit status separately. Record the baseline and map revisions with these artifacts.
 
 Some tests expect `FAIL` or `ERROR`. Record the observed and expected outcomes and confirm that the failure cause matches the expectation. Baseline updater statuses `KEEP`, `INSERT`, and `UPDATE` describe store operations. Follow the checkout's baseline procedure and run the scoped test after an approved update.
 
-For a machine-readable handoff, use the skill-suite `.agents/scripts/normalize_verification.py --runner opp_repl` adapter with the scoped invocation, exit code, raw output, and recorded changed-result expectation and approval.
+For a machine-readable handoff, [normalize the console log](../../references/command-execution.md#normalize-a-test-run) with runner `opp_repl`.
 
-Use `inet-fingerprint-regression` for fingerprint-specific first-divergence and baseline reasoning, and the result skills for quantitative scalar/vector interpretation. Use `inet-branch-cleanup` or `inet-branch-rebase` for branch construction, immutable refs, recovery, and human approval gates.
+Use `inet-fingerprint-regression` for trajectory changes and the result-analysis skills for scalar and vector comparisons.

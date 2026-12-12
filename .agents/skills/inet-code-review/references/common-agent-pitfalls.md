@@ -1,7 +1,5 @@
 # INET reviewer traps
 
-Use the active project's review route, discovered through the project entry point, for finding thresholds and reporting.
-
 - Modules may retain registered protocols, interface entries, and cached agreements until `finish()`, destruction, or a lifecycle handler. Distinguish bounded model state from growth under peer or transaction churn.
 - Chunk APIs return shared `Ptr` values. Replacing a packet's chunk reference does not invalidate a raw pointer while another `Ptr` still owns that chunk; trace the retained owners across the access.
 - `DispatchProtocolReq` and `SocketReq` can be deliberately cleared after consumption. Their sender-local contract need not extend to downstream modules.

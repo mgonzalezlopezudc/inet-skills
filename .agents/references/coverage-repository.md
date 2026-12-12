@@ -4,11 +4,11 @@
 
 ## Select tests for a change
 
-Run from the INET root and follow the checkout's gate guide for test category, scope, and build mode. Use `opp_repl` [`6e84d89`](https://github.com/omnetpp/opp_repl/commit/6e84d892a2b9072ac2eebe37a864145a1d2bf97e) or newer for this workflow. [Command execution](command-execution.md#load-the-environment-in-the-command-that-uses-it)
+Run from the INET root. Follow its gate guide for mode, scope, and runner revision. Before fetching maps, verify the loaded runner supports change selection. [Runner preflight](command-execution.md#check-the-active-opp_repl-runner)
 
-For a single commit, set `changes` to that commit and `base` to its first parent. For `A..B`, set `base` to `A`. For `<upstream>...HEAD` or `<upstream>...worktree`, use the merge base of upstream and `HEAD`. The runner reads the current worktree. For a committed target, run from a clean worktree at that commit. Use `worktree` for local edits against `HEAD` or `<upstream>...worktree` to include the branch and its local edits.
+For a single commit, set `changes` to that commit and `base` to its first parent. For `A..B`, set `base` to `A`. For `<upstream>...HEAD` or `<upstream>...worktree`, use the merge base of upstream and `HEAD`. The runner reads the current worktree. For a committed target, run from a clean worktree at that commit. Use `worktree` for local edits against `HEAD` or `<upstream>...worktree` to include the branch and its local edits. Store downloaded maps outside the checkout or under an ignored path because worktree selection can inspect untracked map files as changes.
 
-Reuse a suitable local map at the comparison base when available. Otherwise, prefer a recent map of the required kind from GitHub Actions. The selector checks changes from the map commit to both ends of the comparison. A newer ancestor map reduces selection caused by intervening changes. This statistical example compares local edits against `HEAD`.
+Reuse a suitable local map at the comparison base or fetch a recent one from GitHub Actions. The selector considers changes from the map commit to both ends of the comparison, so an older ancestor can select extra cases. This example compares local edits against `HEAD`.
 
 ```sh
 changes=worktree
@@ -28,14 +28,14 @@ map_commit=$(jq -er 'select(.changed_files == false and .opp_repl_changed_files 
   "$map_dir/header.json") &&
   git merge-base --is-ancestor "$map_commit" "$base" &&
   jq -e 'has("statistical")' "$map_dir/tests.json" >/dev/null &&
-  opp_select_tests --load . -p inet --changes "$changes" --map "$map_dir" \
-    --kind statistical --explain --ignore-environment
+  opp_select_tests --load ./inet.opp -p inet --changes "$changes" --map "$map_dir" \
+    --kind statistical --summary --ignore-environment
 ```
 
-After the preview succeeds, review the selected cases and any full-suite reason. The runner can discover additional cases when the preview total is `?` or the map is partial. A map generated with case filters can yield a numeric total that covers only its recorded cases. If coverage is uncertain or the total is `?`, add `--dry-run` to the suite command below with a current build. Use the same change scope and map for the run.
+The standalone selector uses `--map` and singular `--kind`. The suite runner uses `--test-map` and takes its kind from the command name. Remove `--summary` for the selected test list and add `--explain` for per-path reasons. Keep the same change scope and map for preview and execution. When the map is partial or the preview total is `?`, use the suite runner's `--dry-run` with a current build to check actual selection. A filtered map can return a numeric total that covers only its recorded cases.
 
 ```sh
-opp_run_statistical_tests --load . -p inet -m debug --changes "$changes" \
+opp_run_statistical_tests --load ./inet.opp -p inet -m debug --changes "$changes" \
   --test-map "$map_dir" --ignore-environment -l INFO
 ```
 
@@ -43,7 +43,17 @@ opp_run_statistical_tests --load . -p inet -m debug --changes "$changes" \
 
 `--ignore-environment` suppresses the full-suite fallback for environment warnings, including a dirty map source. Apply it only after the map checks pass. When an environment difference can affect test dependencies, use a matching environment or omit the flag in both preview and execution to keep the conservative fallback. For CI reproduction, follow the workflow's toolchain and flags. Unknown statistical or chart baselines and new C++ include dependencies (rule R6) can also widen selection.
 
-Record the map source and INET commit, comparison range, and ignored environment differences. For each kind, capture the runner's `Selected N of M` line and any reason for full-suite selection. If only the standalone preview is available, label its count as a preview and preserve any unknown total. Report execution as `NOT_RUN` when only a preview ran or the runner found zero cases.
+Record the map source and INET commit, comparison range, ignored environment differences, and runner's `Selected N of M` line or full-suite reason. Report execution as `NOT_RUN` for preview-only or zero-case runs.
+
+With selector `--json`, read `.kinds[KIND].selected` as an object keyed by test ID. Check `tests` before counting its keys. An unknown universe can have `tests: null` and an empty `selected` object even though the runner will discover and select cases.
+
+```sh
+jq -e '.kinds | to_entries[] | {
+  kind: .key, total: .value.tests,
+  selected: (if .value.tests == null then null else (.value.selected | length) end),
+  fallback: .value.all, probe: .value.probe
+}' "$selection_json"
+```
 
 If Python can import the compatible runner and its console scripts are absent, invoke `python3 -c 'from opp_repl.main import select_tests_main; select_tests_main()'` with the same arguments. Use `show_test_map_main` for `opp_show_test_map`.
 
@@ -60,7 +70,7 @@ Check for shallow history if no ancestor map is found. If a required map-based g
 
 ### Build a local map
 
-Use a clean checkout at the comparison base when you need a map for a different build or feature set, or when the cost of making a map is justified by repeated use. With a coverage-capable OMNeT++ environment, `opp_update_test_map --load . -p inet --kind statistical` builds INET in coverage mode, runs the suite, and writes `coverage/test-map/map`. Use `-o` for a separate output directory. With `--update-from "$old_map"`, reuse an ancestor map with compatible build tables (`build-tables.json.gz`). See the [opp_repl test map guide](https://github.com/omnetpp/opp_repl/blob/main/doc/test_map.md#update-a-map).
+In a clean checkout at the comparison base with a coverage-capable OMNeT++ environment, `opp_update_test_map --load ./inet.opp -p inet --kind statistical` builds and runs the suite in coverage mode and writes `coverage/test-map/map`. Use `-o` for a separate output directory or `--update-from "$old_map"` with an ancestor map and compatible build tables (`build-tables.json.gz`). [Test map guide](https://github.com/omnetpp/opp_repl/blob/main/doc/test_map.md#update-a-map)
 
 ## Find tests that used a path or function
 

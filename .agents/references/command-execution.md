@@ -2,15 +2,63 @@
 
 ## Load the environment in the command that uses it
 
-If the shell starts fresh for each call and the required tool is absent, load the checkout's setup in the same call. For a worktree without the local `.envrc`, obtain `OMNETPP_ROOT` from the known working checkout's setup. Run the following from the target INET root.
+Use the OMNeT++ installation required by the task or the checkout's setup. If the INET checkout has a trusted `.envrc` for that installation, source it from the checkout root in the same shell as the tool command.
 
 ```bash
-source "$OMNETPP_ROOT/setenv" && source ./setenv
+source ./.envrc && command -v opp_run opp_run_dbg inet
 ```
 
-When using an `opp_repl` source checkout, source its `setenv` after this setup.
+For a worktree without `.envrc`, read the installation path from the known working checkout's setup. Set `omnetpp_root` to that path and run from the target INET root. The local environment template defaults to `$HOME/omnetpp`.
 
-Check that `INET_ROOT` and the selected executables resolve to the intended checkout and toolchain. The OMNeT++ virtual environment may have `opp_repl` while lacking `yaml` or `jsonschema`. Probe the required imports using the interpreter that will run the command. Use a verified interpreter explicitly for Python scripts. For a checkout gate that starts `python3` through PATH, `PATH="/usr/bin:$PATH"` can select system Python for that gate when its imports pass. Keep the simulation runner in its matching environment.
+```bash
+export OMNETPP_ROOT="${omnetpp_root:?set the OMNeT++ installation path}"
+source "$OMNETPP_ROOT/setenv" -q && source ./setenv -q
+```
+
+Source the setup before enabling `set -u`. Current setup scripts read optional variables that can be unset. Verify `INET_ROOT` and the executable paths after switching worktrees or installations.
+
+For a separate `opp_repl` source checkout, activate the compatible Python environment containing its dependencies if needed, then source the runner checkout's `setenv`. Adding only the runner's `bin` to PATH can find a wrapper that imports an older installed `opp_repl`, or fails to import it. Check the executable and imported module in the same shell.
+
+The OMNeT++ virtual environment can lack `yaml` or `jsonschema` even when it runs simulations. For a checkout gate that starts `python3` via PATH, `PATH="/usr/bin:$PATH"` can select system Python for that gate after its imports pass.
+
+## Check the active opp_repl runner
+
+Before a map-based run or when `inet.opp` uses `sim_time_limits`, load a runner compatible with the checkout's workflow. Set `runner` to the suite executable and check resolution after loading the environment:
+
+```sh
+command -v "$runner"
+python3 -c 'import sys, opp_repl; print(sys.executable, opp_repl.__file__)'
+"$runner" --help
+```
+
+Check the suite runner for `--changes` and `--test-map` before using map-based execution. If the CLI lacks these flags or rejects `sim_time_limits`, load the workflow's runner revision before retrying. Keep the project recipe and change-selection scope intact.
+
+Use `--load ./inet.opp -p inet` from the INET root. Loading a directory reads every `*.opp` there, including temporary verification recipes. For serial diagnosis, use `--no-concurrent`. The current suite runners do not expose `--num-workers`.
+
+Configuration discovery can read unrelated INIs before applying the case filter, even in a dry run. For `Unknown configuration option: unused-entry-check`, check the OMNeT++ version actually used by the runner. Switch to the checkout's compatible toolchain and matching INET library before retrying.
+
+When change selection parses NED, ensure `opp_nedtool` exists in the selected OMNeT++ installation before starting the selector. A partial OMNeT++ build can provide utilities without it. Use the active workflow's `nedxml` build step if the tool is missing.
+
+## Rerun a native OMNeT++ test
+
+If `opp_test --help` fails in `OppFormatter._format_actions_usage` on Python 3.14, read the active installation's argument definitions:
+
+```sh
+rg -n 'parser\.add_argument\(' "$OMNETPP_ROOT/python/omnetpp/test.py"
+```
+
+After `opp_test gen` and the test build, pass the same `-w` directory used for generation and the absolute path to the built test program. Send simulator flags via `-a … --`. A bare `-n` is parsed by `opp_test`. An explicit NED path needs `.` when the test extracts NED into its run directory.
+
+When moving a generated test to a scratch directory, preserve its relative INI includes and auxiliary NED roots. For example, `../../ini/_ac.ini` in a fixture generated to the Wi-Fi suite's `work/<test>/` resolves back into that suite. Copying just the generated test directory breaks that include.
+
+```sh
+opp_test run -w "$test_work" -p "$test_program" \
+  -a -n ".:$INET_ROOT/src" -- "$test_file"
+```
+
+For a feature profile, also pass `-x "'$ned_exclusions'"` inside the `-a … --` arguments, using the semicolon-separated exclusions from the active profile. The inner quotes keep the list intact when `opp_test` constructs the child shell command.
+
+For wrapper runs, check the exact runner's help before adding `--keep-output all`. If the option is absent and you need output from expected results, use the native test commands with an isolated work directory.
 
 ## Diagnose access failures
 
@@ -18,6 +66,53 @@ An unreadable external Git directory can make a linked checkout report `fatal: n
 
 Create a clean verification worktree on its destination filesystem with `git worktree add --detach "$destination" "$ref"`. Moving an existing worktree across mounts can fail with `Invalid cross-device link`. If a runner needs baselines at a specific relative path, a free path can link to an existing pinned worktree. Verify the resolved checkout and SHA with `git -C "$baseline_path" rev-parse --show-toplevel HEAD`. Isolate writable chart outputs because the chart runner can export beside the reference images.
 
+## Resolve the pinned baseline
+
+Use the checkout's baseline procedure and run the resolver in a task-owned worktree. Set `target` to the integration target ref and `kind` to `statistical` or `chart`. You can omit `--target` when the runner's default (typically `origin/HEAD` or `origin/master`) matches.
+
+```sh
+opp_checkout_test_baselines --load ./inet.opp -p inet --target "$target" "$kind"
+```
+
+If the resolver reports no merge base, verify the target ref first. For a shallow clone, fetch enough ancestry for the source and target to find their merge base. Verify the resulting baseline revision before comparison.
+
+## Check for a sparse baseline file
+
+When a reference is missing on disk after baseline checkout, use the repository-relative file path as `reference`. Check the expected baseline SHA before looking for the file.
+
+```sh
+git -C "$baseline_repo" cat-file -e "HEAD:$reference"
+git -C "$baseline_repo" ls-files -t -- "$reference"
+```
+
+An `S` entry means skip-worktree. In a task-owned baseline checkout, materialize the pinned file if it is absent on disk:
+
+```sh
+test ! -e "$baseline_repo/$reference" &&
+  git -C "$baseline_repo" restore --ignore-skip-worktree-bits \
+    --source=HEAD --worktree -- "$reference"
+```
+
+Retain diagnostics before reapplying sparse checkout. If the reference is absent from the pinned commit, report it as missing baseline evidence.
+
 ## Check the active CLI
 
-Use the checkout's usage or installed parser for checkout scripts and runner interfaces. For example, the source-seal checker uses `--base "$base" --head "$head"` for a committed range and `--diff` for local edits. Run separate checks if both scopes apply. When a Python wrapper and its CLI expose different options, inspect the installed module path and `inspect.signature` for the targeted function.
+Use the checkout's gate guide and the active script's usage. Range and scope syntax differ among neighboring gates.
+
+| Gate | Arguments |
+| --- | --- |
+| `check-architecture.sh` | Optional positional subtree |
+| `check-naming.sh` | `--base "$base"` and optional positional subtree. Run from the checkout being checked. |
+| `check-source-seals.sh` | `--base "$base" --head "$head"` for a committed comparison, `--diff` for local edits |
+| `check-baselines.sh` | Positional `"$base..$head"` |
+
+## Normalize a test run
+
+Set `adapter` to the skill-suite's `.agents/scripts/normalize_verification.py`, and `runner` to `unit`, `module`, `fingerprint`, or `opp_repl`. Pass the console log as `input` and the test command's exit code. Keep any runner JSON as a separate artifact.
+
+```sh
+python3 "$adapter" --runner "$runner" --input "$log" --command "$invocation" \
+  --working-directory "$workdir" --exit-code "$status" --output "$report"
+```
+
+Attach scope, mode, configuration, run, seed, and artifact paths when applicable. For baseline changes, pass the recorded expectation and approval. Use an interpreter with `jsonschema`.

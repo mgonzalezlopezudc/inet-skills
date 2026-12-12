@@ -27,8 +27,6 @@ For **Outside standard scope**, add the [regression assessment](regression-revie
 
 The renderer lists these assessments separately from standard verdict totals. Older records without the object appear as **Not assessed**. For new audits, verify that every outside-scope group received an assessment, including any unresolved or tracking-only cases.
 
-Example: a test that requires any DATA and ACK events can pass with an ACK for another exchange. Classify its immediate-ACK check as insufficient observation and name the missing data/recipient identity and timing relation. A serializer that checks independent expected bytes for the ACK receiver address can correctly check that field at the serialization boundary. The two judgments concern different observations.
-
 ## Files for the renderer
 
 Create a separate audit directory for the pinned selection. Put this in `audit.json`, with the full verified Git commit and the exact list of repository-relative test files:
@@ -62,4 +60,4 @@ Save exactly one complete record per reviewed file. The path is derived by addin
 }
 ```
 
-Run `python3 <skill-directory>/scripts/render_audit.py <audit-directory>` to refresh `report.md` and `verdicts.svg`. Publish a partial snapshot early and refresh as verified records arrive. Use `--require-complete` for the final inventory check. The chart counts assertion groups. The separate file count for each verdict can overlap because a file can contain multiple verdicts. For a mutually exclusive file summary, define the rollup explicitly and keep the assertion verdicts available.
+Set `skill_dir` and `audit_dir` to the skill and audit directories. Run `python3 "$skill_dir/scripts/render_audit.py" "$audit_dir"` to refresh `report.md` and `verdicts.svg`. Add `--require-complete` for the final inventory check. The chart counts assertion groups. Per-verdict file counts can overlap when a file contains several verdicts.

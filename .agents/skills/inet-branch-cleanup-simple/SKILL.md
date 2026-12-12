@@ -11,7 +11,7 @@ Use [project guidance](../../references/project-guidance-discovery.md) for serie
 
 Pin a linear `topic` with passing evidence for the directly related `opp_repl` cases and the existing `base`. Keep both refs intact. Use [inet-pull-request-authoring](../inet-pull-request-authoring/SKILL.md) and the full `base..topic` diff to map the existing commits or hunks to a clear output order. Include the build mode, expected behavior effect, and [scoped test selectors](../inet-opp-repl/SKILL.md). Obtain one approval unless the user already authorized those boundaries and order.
 
-This workflow preserves existing baseline values in their approved commits. Route to `inet-branch-cleanup` for revised boundaries, temporary edits, semantic repair, unexplained verification results, or a baseline correction.
+Keep existing baseline values with their approved behavior commits. Route unexplained verification results or a changed reconstruction plan to `inet-branch-cleanup`.
 
 ## Construct and verify
 

@@ -109,7 +109,10 @@ def main() -> None:
     }
     frames = (
         ("Scalars", results.get_scalars(arguments.filter, **query_options)),
-        ("Vectors", results.get_vectors(arguments.filter, **query_options)),
+        # An empty time interval retains vector metadata without reading samples.
+        ("Vectors", results.get_vectors(
+            arguments.filter, start_time=0, end_time=0, **query_options
+        )),
         ("Statistics", results.get_statistics(arguments.filter, **query_options)),
         ("Histograms", results.get_histograms(arguments.filter, **query_options)),
     )

@@ -7,15 +7,13 @@ description: Debug INET and OMNeT++ simulations at C++ source level with LLDB wh
 
 Follow the active checkout's simulation diagnosis guide. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
-Resolve the complete command with `inet --debug --printcmd` followed by the reproduction arguments. Use the resolved `opp_run_dbg` with debug model libraries, or the resolved standalone `INET_dbg`. Put the simulator command after LLDB's `--`. Quote each printed NED or exclusion list as one argument even when the launcher prints embedded semicolons without quotes. [Command execution](../../references/command-execution.md)
+From the scenario directory, launch through INET so it passes the debug executable, library, NED folders, and exclusions directly to LLDB. [Command execution](../../references/command-execution.md)
 
 ```sh
-lldb -- opp_run_dbg <resolved NED/library arguments> \
-  -u Cmdenv -f <ini> -c <config> -r <run> --debug-on-errors=true
+TOOL='lldb --' inet --debug -u Cmdenv -f "$ini" -c "$config" -r "$run" \
+  --debug-on-errors=true
 ```
 
-`--debug-on-errors=true` traps at the reported error. For an automated backtrace or a failed interactive transport handshake, use `lldb -b -o run -o bt -- ...`.
+`--debug-on-errors=true` traps at the reported error. For an automated backtrace, set `TOOL='lldb -b -o run -o bt --'`. If invoking LLDB directly, reconstruct the argument list from `inet --debug --printcmd`. The printed command leaves semicolon-separated exclusions unquoted, so copy the value as one argument.
 
-Inspect stored fields with `frame variable` before expressions that call simulator methods. For lifetime bugs, trace the object address through ownership transfer or deletion. A watchpoint on a pointer variable only catches changes to that variable. Use `inet-packet-tag-debugging` for packet internals and the breakpoint reference in `inet-80211-packet-debugging` for MAC and PHY decisions.
-
-Use Qtenv when the investigation needs graphical state or event stepping.
+Inspect stored fields with `frame variable` before expressions that call simulator methods. Use `inet-packet-tag-debugging` for packet internals and the breakpoint reference in `inet-80211-packet-debugging` for MAC and PHY decisions.

@@ -5,17 +5,13 @@ description: Run INET chart regression tests with opp_run_chart_tests and the me
 
 # INET chart tests
 
-Use the checkout's gate and baseline procedures for mode, freshness, and baseline selection. The chart runner executes simulations for selected `.anf` files, exports PNGs through `omnetpp.scave`, and compares those images against references. See [project guidance discovery](../../references/project-guidance-discovery.md).
+Use the checkout's gate and baseline procedures for mode, build freshness, and baseline selection. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
 ## Check the runner and environment
 
 Use the `opp_repl` and OMNeT++ Python dependencies selected by `.github/workflows/chart-tests.yml` for CI reproduction. See [command execution](../../references/command-execution.md) for environment loading.
 
-Current `inet.opp` defaults to release mode and the `showcases` filter. It looks up images via per-showcase links from `doc/media` into the `media` checkout. Check those links when references are absent. To resolve the baseline for the source commit in a worktree prepared for that checkout, use the baseline command from the active workflow:
-
-```sh
-opp_checkout_test_baselines --load . -p inet chart
-```
+Current `inet.opp` defaults to release mode and the `showcases` filter. Per-showcase `doc/media` links point into the `media` checkout. [Resolve the chart baseline](../../references/command-execution.md#resolve-the-pinned-baseline)
 
 Record the `media` revision and local changes. Keep the reference revision and Python environment fixed when comparing base and feature source.
 
@@ -26,7 +22,7 @@ For a diff-based run, use the chart map with the baseline resolved for the check
 For a focused check, run from the INET root with an explicit `-f` analysis path filter. `--no-build` skips compilation with current binaries in the selected mode. It still runs simulations.
 
 ```sh
-opp_run_chart_tests --load . -p inet -m release \
+opp_run_chart_tests --load ./inet.opp -p inet -m release \
   -f '^showcases/wireless/errorrate(/|$)'
 ```
 
@@ -34,7 +30,27 @@ Some runner versions let the project default filter hide the implicit directory 
 
 Use `-i` when selecting a specific INI file. An analysis-file filter can bring in simulations from other INIs in the same directory.
 
-For a chart-name filter, check whether the installed CLI lists `--chart-filter`. If it rejects that option, check the signature of `opp_repl.test.chart.run_chart_tests`. In versions that supply the Python `chart_filter` argument, load the checkout's `.opp` file with `load_opp_file(".")` and select the project with `get_simulation_project("inet")` from `opp_repl.simulation.workspace`. For example, pass that project as `simulation_project` with `mode="release"`, `filter=r"^showcases/wireless/errorrate/"` and `chart_filter=r"^PER vs SNIR$"`. Use `get_chart_test_tasks` with the same filters to inspect the chart IDs and names before execution.
+Use the Python API for a chart-name filter unless the installed CLI advertises `--chart-filter`. Run the following from the INET root with a current release library and matching OMNeT++ environment.
+
+```sh
+python3 - <<'PY'
+from opp_repl.simulation.workspace import get_simulation_project, load_opp_file
+from opp_repl.test.chart import get_chart_test_tasks
+
+load_opp_file("./inet.opp")
+tasks = get_chart_test_tasks(
+    simulation_project=get_simulation_project("inet"),
+    mode="release",
+    build=False,
+    filter=r"^showcases/wireless/errorrate/",
+    chart_filter=r"^PER vs SNIR$",
+)
+for task in tasks.tasks:
+    print(task.analysis_file_name, task.id, task.chart_name)
+PY
+```
+
+The preview still discovers simulation configurations. For execution, put the same selection arguments in a Python file and call `run_chart_tests` under `if __name__ == "__main__":`. The process scheduler can start child interpreters that need a real script path. Running the chart test from stdin can fail before exporting any images.
 
 ## Diagnose the result
 
@@ -47,12 +63,14 @@ Differences can leave `*-new.png` and `*-diff.png` under `media`. The runner rem
 For a focused diagnosis, retain the same filter and mode:
 
 ```sh
-opp_run_chart_tests --load . -p inet -m release \
+opp_run_chart_tests --load ./inet.opp -p inet -m release \
   -f '^showcases/wireless/errorrate(/|$)' \
   --no-concurrent -l INFO -L INFO --log-file chart-errorrate.log
 ```
 
-Distinguish changes in chart input results from changes in fonts, layout, or export dependencies. For a missing reference, check the `media` revision, chart export filename, and directory links.
+For a missing reference, resolve the chart's export filename through the `doc/media` link and [check the file in the pinned baseline](../../references/command-execution.md#check-for-a-sparse-baseline-file).
+
+To re-export an existing chart from retained results with `opp_charttool imageexport`, use the OMNeT++ Python environment with NumPy and Matplotlib. Keep the `.anf` under a directory with the project's `.project` file and preserve its relative result inputs. The tool resolves the project from the analysis file's location. Verify the requested image was produced. A chart script that omits `utils.export_image_if_needed(props)` can leave no image even when the CLI exits successfully.
 
 ## Update only approved reference images
 

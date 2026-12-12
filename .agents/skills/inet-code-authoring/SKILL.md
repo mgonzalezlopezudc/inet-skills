@@ -19,6 +19,4 @@ Use the relevant [C++](../inet-code-review/references/general-cpp-review-checks.
 - Compare the highest initialization stage used by the class with the effective inherited `numInitStages()` before adding an override.
 - Derive state distinctions and lifetimes from supported callers and event ordering. Trace whether cancellation permits stale completion before introducing a generation counter. Preserve absolute versus relative simulation time and the owner of conversions between model values and wire units.
 - If the required scope grows, update the affected contract, protection, and verification before editing new paths. Resolve an expanded permission or ownership boundary with the user or parent when applicable.
-- Check the resulting diff against the contract. Run verification through the owning test or diagnostic skill. For an integration claim, verify the intended production caller and inputs alongside any helper coverage. State any direct coverage gap and identify proposed checks separately from executed ones.
-
-Use the active project's handoff format. Include the verification mode, selectors, statuses, and artifacts needed to reproduce the result. Apply separate correctness review when the project procedure or assignment requires it.
+- For an integration claim, verify that the exercised caller and inputs reach the intended production path. Record coverage gaps in the active project's handoff format.

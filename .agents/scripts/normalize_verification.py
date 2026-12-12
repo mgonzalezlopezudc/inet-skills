@@ -16,8 +16,11 @@ import jsonschema
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 COUNT_PATTERNS = (
     re.compile(r"\bRan\s+(\d+)\s+tests?\b", re.IGNORECASE),
-    re.compile(r"\bSelected\s+(\d+)\s+(?:test|case)s?\b", re.IGNORECASE),
     re.compile(r"\b(\d+)\s+TOTAL\b", re.IGNORECASE),
+)
+NATIVE_SUMMARY_RE = re.compile(
+    r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)\s+ERROR:\s*(\d+)\s+"
+    r"EXPECTEDFAIL:\s*(\d+)\s+SKIPPED:\s*(\d+)"
 )
 RESULT_COUNT_RE = re.compile(
     r"\b(\d+)\s+(PASS|FAIL(?:ED)?|ERROR|SKIP|CANCEL|KEEP|INSERT|UPDATE)\b"
@@ -34,6 +37,7 @@ ZERO_PATTERNS = (
     re.compile(r"\b0 tests?\b", re.IGNORECASE),
     re.compile(r"\b(?:testing|tested|updating)\b[^\n]*:\s*empty\b", re.IGNORECASE),
     re.compile(r"\bEmpty\s+[^\n]*\s+result\b", re.IGNORECASE),
+    re.compile(r"\bSKIP\s+(?:\((?:un)?expected\)\s+)?\(Dry run\)", re.IGNORECASE),
 )
 BUILD_ERROR_PATTERNS = (
     re.compile(r"\b(?:fatal )?error:", re.IGNORECASE),
@@ -78,15 +82,9 @@ def parse_cases(text: str) -> int | None:
     if values:
         return values[-1]
 
-    result_lines = [line for line in text.splitlines() if RESULT_COUNT_RE.search(line)]
-    if result_lines:
-        counts = RESULT_COUNT_RE.findall(result_lines[-1])
-        total = sum(
-            int(count)
-            for count, result, _ in counts
-            if normalize_result_name(result) not in {"SKIP", "CANCEL"}
-        )
-        return total
+    counts = result_counts(text)
+    if counts:
+        return sum(count for (result, _), count in counts.items() if result not in {"SKIP", "CANCEL"})
     if SINGLE_RESULT_RE.search(text):
         return 1
     if any(pattern.search(text) for pattern in ZERO_PATTERNS):
@@ -99,14 +97,25 @@ def normalize_result_name(result: str) -> str:
 
 
 def result_counts(text: str) -> dict[tuple[str, str | None], int]:
-    lines = [line for line in text.splitlines() if RESULT_COUNT_RE.search(line)]
-    if not lines:
-        return {}
-    counts: dict[tuple[str, str | None], int] = {}
-    for count, result, expectation in RESULT_COUNT_RE.findall(lines[-1]):
-        key = (normalize_result_name(result), expectation.lower() or None)
-        counts[key] = counts.get(key, 0) + int(count)
-    return counts
+    for line in reversed(text.splitlines()):
+        native = NATIVE_SUMMARY_RE.fullmatch(line.strip())
+        if native:
+            passed, failed, errored, expected_failures, skipped = map(int, native.groups())
+            return {
+                ("PASS", None): passed,
+                ("FAIL", None): failed,
+                ("ERROR", None): errored,
+                ("FAIL", "expected"): expected_failures,
+                ("SKIP", None): skipped,
+            }
+        matches = RESULT_COUNT_RE.findall(line)
+        if matches:
+            counts: dict[tuple[str, str | None], int] = {}
+            for count, result, expectation in matches:
+                key = (normalize_result_name(result), expectation.lower() or None)
+                counts[key] = counts.get(key, 0) + int(count)
+            return counts
+    return {}
 
 
 def single_result(text: str) -> tuple[str, str | None] | None:
@@ -151,7 +160,7 @@ def detect_changed_result(text: str, runner: str) -> bool | None:
 
 
 def classify_status(text: str, runner: str, exit_code: int | None, cases: int | None) -> str:
-    counts = result_counts(text)
+    counts = {key: count for key, count in result_counts(text).items() if count > 0}
     single = single_result(text)
     if cases == 0:
         return "NOT_RUN"
@@ -191,7 +200,7 @@ def classify_status(text: str, runner: str, exit_code: int | None, cases: int | 
     if single is not None:
         result, expectation = single
         if expectation == "expected":
-            return "PASS"
+            return "PASS" if exit_code in (None, 0) else "ERROR"
         if expectation == "unexpected":
             return "ERROR" if result == "ERROR" else "FAIL"
         if result == "ERROR":
@@ -239,7 +248,7 @@ def normalize(
     cases = parsed_cases
     status = "NOT_RUN" if not_run_reason else classify_status(clean, runner, exit_code, cases)
     if status == "NOT_RUN" and not_run_reason is None:
-        not_run_reason = "zero cases selected by runner"
+        not_run_reason = "zero cases executed by runner"
     failure = first_failure(clean) if status in {"FAIL", "ERROR"} else None
     observed = (
         changed_result_observed

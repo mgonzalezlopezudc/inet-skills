@@ -9,7 +9,7 @@ Use the checkout's gate and baseline procedures. Fingerprints detect changes in 
 
 ## Check the interface and baseline
 
-Run from the INET root with `--load . -p inet`. If the checkout has no `inet.opp`, use `--load @opp -p inet` with `INET_ROOT` pointing at it. When the recipe declares `sim_time_limits`, select the runner revision from the checkout's fingerprint workflow before the first run. Source OMNeT++ and INET before activating the runner environment, then check its executable and Python import path. See [command execution](../../references/command-execution.md).
+Run from the INET root with `--load ./inet.opp -p inet`. If the checkout has no `inet.opp`, use `--load @opp -p inet` with `INET_ROOT` pointing at it. [Check the active runner](../../references/command-execution.md#check-the-active-opp_repl-runner) before loading a recipe with `sim_time_limits`.
 
 The current INET baseline is `tests/fingerprint/store.json`. Each entry identifies the directory, INI file, configuration, run number, simulation time limit, ingredients, fingerprint, and expected result. The project description selects `tplx`, `~tNl`, and `~tND` by default. These select event properties, packet lengths between network nodes, and packet data between network nodes, respectively. Both packet selections also include event times and node paths.
 
@@ -20,7 +20,7 @@ For a diff-based run, use the fingerprint map to preview and run the affected ca
 Use the mode required by the checkout. The runner builds by default. `--no-build` requires matching current binaries, including for configuration discovery in some dry runs.
 
 ```sh
-opp_run_fingerprint_tests --load . -p inet -m debug \
+opp_run_fingerprint_tests --load ./inet.opp -p inet -m debug \
   -f '<directly-related-regex>'
 ```
 
@@ -45,7 +45,7 @@ For a mismatch:
 Follow the checkout's baseline procedure and obtain approval for the exact change. Pass the approved filters, mode, simulation arguments, and ingredients to the updater. Keep an explicit `--ingredients` restriction from the test invocation.
 
 ```sh
-opp_update_fingerprint_test_results --load . -p inet -m debug \
+opp_update_fingerprint_test_results --load ./inet.opp -p inet -m debug \
   -f '<directly-related-regex>'
 git diff -- tests/fingerprint/store.json
 ```
@@ -58,4 +58,4 @@ For an approved new configuration, use `--no-stored-only` with exact directory, 
 
 ## Record evidence
 
-For a machine-readable handoff, use the skill-suite adapter `.agents/scripts/normalize_verification.py --runner fingerprint` with the invocation, raw output, exit code, actual time limits, ingredients, and recorded expected changes and approval. The adapter reports `UPDATE` and `INSERT` as `INCONCLUSIVE`.
+For a machine-readable handoff, [normalize the console log](../../references/command-execution.md#normalize-a-test-run) with runner `fingerprint`. Include actual time limits and ingredients. The adapter reports `UPDATE` and `INSERT` as `INCONCLUSIVE`.

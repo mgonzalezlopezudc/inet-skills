@@ -7,11 +7,10 @@ description: Create reproducible, non-interactive plots from OMNeT++ .sca and .v
 
 Use the active checkout's result analysis guide to select the observational unit, reduction, and comparison. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
-Load `.sca` and `.vec` files with `omnetpp.scave.results` in the configured OMNeT++ environment. Use the bundled inventory script to see recorded result types, names, units, and metadata columns.
+In the matching OMNeT++ Python environment, set `skill_dir` to this skill's directory and `result_file` to a recorded scalar or vector file. The inventory lists vector metadata without materializing sample arrays.
 
 ```sh
-python <skill-dir>/scripts/inspect_results.py \
-  <run.sca> <run.vec> --filter '<result filter>'
+python3 "$skill_dir/scripts/inspect_results.py" "$result_file"
 ```
 
 ```python
@@ -26,13 +25,13 @@ frame = results.get_scalars(
 )
 ```
 
-Use `get_vectors`, `get_statistics`, or `get_histograms` for those items. `include_config_entries=True` adds configuration metadata when iteration variables or run attributes are insufficient. The API converts values to base units by default. To time-weight a state vector, retrieve the sample at or before the window start before clipping. [Analysis patterns](references/analysis-patterns.md)
+Use `get_vectors`, `get_statistics`, or `get_histograms` for those items. `include_config_entries=True` adds configuration metadata. Use the returned `unit` column for axis labels. The API can convert recorded units to base units. [Vector windows and time weighting](references/analysis-patterns.md)
 
-For a direct vector plot:
+Set `vector_filter` to the expression for one vector in one run and set `label` and `figure` for the output.
 
 ```sh
-python <skill-dir>/scripts/plot_vector.py <run.vec> \
-  --filter '<filter>' --kind step --ylabel '<label [unit]>' --output <figure.png>
+python3 "$skill_dir/scripts/plot_vector.py" "$vector_file" \
+  --filter "$vector_filter" --kind step --ylabel "$label" --output "$figure"
 ```
 
-Save the analysis script and figure with the filters, selected runs, units, and window needed to reproduce the plot.
+For a bounded state plot, pass both `--start-time` and `--end-time` in seconds with `--kind step`. Choose an observed interval where the state remains defined. The plot carries in the last state at or before the start and holds the last state to the end. With a one-sided bound, the helper selects recorded samples.

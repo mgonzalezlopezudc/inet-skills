@@ -1,15 +1,13 @@
 # Shared IEEE 802.11 analysis machinery
 
-Read `examples/ieee80211/analysis/README.md` after the skill's capability and placement checks. Run from the INET checkout root.
+Read `examples/ieee80211/analysis/README.md` after the capability and placement checks. Run from the INET root with `scenario` and `session_id` set to the descriptor ID and UTC session ID.
 
 ```sh
-python3 examples/ieee80211/analysis/wifi_analysis.py inspect <scenario>
-python3 examples/ieee80211/analysis/wifi_analysis.py run <scenario> \
-  --evidence both --runs 5 --session-id <YYYYMMDDTHHMMSSZ>
-python3 examples/ieee80211/analysis/wifi_analysis.py report <scenario> \
-  --session-id <YYYYMMDDTHHMMSSZ>
-python3 examples/ieee80211/analysis/wifi_analysis.py publish <scenario> \
-  --session-id <YYYYMMDDTHHMMSSZ> --update
+analyzer=examples/ieee80211/analysis/wifi_analysis.py
+python3 "$analyzer" inspect "$scenario"
+python3 "$analyzer" run "$scenario" --evidence both --runs 5 --session-id "$session_id"
+python3 "$analyzer" report "$scenario" --session-id "$session_id"
+python3 "$analyzer" publish "$scenario" --session-id "$session_id" --update
 ```
 
 Use suite options reported by `inspect`. `run` records scalar/vector evidence for all runs and PCAP evidence for representative run 0. `report` leaves the walkthrough untouched. `publish --update` edits its generated analysis blocks.

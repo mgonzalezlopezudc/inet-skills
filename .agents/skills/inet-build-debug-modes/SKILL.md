@@ -16,11 +16,6 @@ Use `inet --debug --printcmd` to inspect launcher resolution. Use the resulting 
 
 For an additional model library, pass its stem to `-l` so OMNeT++ adds the platform prefix, mode suffix, and extension. For example, `inet --debug -l ./PassiveScanAudit ...` resolves `./libPassiveScanAudit_dbg.so` on Linux. A stem such as `./libPassiveScanAudit_dbg` duplicates the prefix and debug suffix. If the invocation requires an exact file, pass its path including the extension.
 
-Test-local compilation does not rebuild `libINET_dbg.so`. If execution still reflects old code after an INET build, check generated MSG artifacts, custom libraries, and the linked and loaded library paths.
+Test-local compilation does not rebuild `libINET_dbg.so`. If the library exists but the loader reports a missing dependency such as `libtracicpp.so`, inspect its dependencies with `ldd "$inet_library"` on Linux. Load the dependency environment used for that feature build before retrying.
 
-When LLDB cannot resolve source, locals, or breakpoints, inspect debug symbols, optimization, loaded images, and source/binary revision:
-
-```text
-(lldb) image list
-(lldb) image lookup --name '<symbol>'
-```
+For a feature-specific build, run `opp_featuretool list` or `opp_featuretool isenabled "$feature_id"` from the INET root. Inspect generated makefile inputs with `opp_featuretool options -f` for folder exclusions and `-l` for linker options. Check `.nedexclusions` for runtime NED exclusions. The tool has no `status` or `validate` commands. For NED syntax validation, use `opp_nedtool validate "$ned_file"`.

@@ -1,10 +1,3 @@
-## Contents
-
-* Compare observation points
-* Account for duplicate observations
-* Diagnose empty or undecoded captures
-* Build automated assertions
-
 ## Compare observation points
 
 Use protocol identifiers and `frame.time_epoch` to correlate files. `frame.number` belongs to one capture, and recently forwarded frames can have changed Ethernet headers or packet lengths. Use an end-to-end ID or a stable payload/sequence when tracing across encapsulation or forwarding.

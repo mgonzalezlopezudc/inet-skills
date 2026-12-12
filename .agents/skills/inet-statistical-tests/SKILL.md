@@ -5,43 +5,41 @@ description: Run INET statistical regression tests with opp_run_statistical_test
 
 # INET statistical result regression tests
 
-Use the checkout's gate and baseline procedures for mode, freshness, selection, and baseline changes. The runner compares scalar rows from simulation output against stored `.sca` files. Use the project's result-analysis procedure for distributional claims. See [project guidance discovery](../../references/project-guidance-discovery.md).
+The runner compares scalar rows against stored `.sca` files. Follow the checkout's gate and baseline procedures. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
 Legacy `tests/statistical/*.test` files with `%postrun-command: Rscript check.r` belong to the OMNeT++ test harness. The `opp_repl` statistical runner selects INI configurations.
 
 ## Prepare the worktree
 
-Use the `opp_repl` revision and Python requirements selected by `.github/workflows/statistical-tests.yml` for CI reproduction. To resolve the source commit's baseline in an isolated worktree, use the baseline command from the active workflow. The current workflow checks out the baseline under `statistics/`. See [command execution](../../references/command-execution.md) for environment loading.
+Use the workflow's `opp_repl` revision and Python requirements for CI reproduction. [Resolve the statistical baseline](../../references/command-execution.md#resolve-the-pinned-baseline)
 
-```bash
-opp_checkout_test_baselines --load . -p inet statistical
-```
-
-Record the `statistics` revision and any local changes. Keep the baseline and environment fixed for base-versus-feature comparisons. A newer baseline can produce differences unrelated to the feature.
+Record the `statistics` revision and any local changes. Use the same baseline revision for both sides of a source comparison.
 
 ## Preview and run the selected cases
 
 For a diff-based run, use the statistical map with the baseline resolved for the checkout and check the selection before execution. [Test map workflow](../../references/coverage-repository.md#select-tests-for-a-change)
 
-For a focused check, run from the INET root with filters that identify the cases. `-w`, `-i`, and `-c` filter the working directory, INI filename, and configuration. Use the workflow's scope and mode for CI reproduction.
+From the INET root, set `mode` and the working-directory, INI, and configuration regexes for the intended cases. Keep these arguments for the run and its diagnostic reruns.
 
 ```bash
-opp_run_statistical_tests --load . -p inet -m debug \
-    -w '^examples/wireless(/|$)' -i '^omnetpp\.ini$' -c '^MyConfig$' --dry-run
+scope=(--load ./inet.opp -p inet -m "$mode" -w "$directory_regex" -i "$ini_regex" -c "$config_regex")
+opp_run_statistical_tests "${scope[@]}" --dry-run --no-build
 ```
 
-A dry run can load the INET library for configuration discovery. Use `--no-build` only with a current library for the selected mode. Remove `--dry-run` to execute. The current `inet.opp` pins statistical tests to run 0. In runners that pass the fixed run directly, it takes precedence over `-r`. Check the actual run numbers before making claims about other runs.
+A dry run can load the INET library for configuration discovery. Use `--no-build` only with a current library for the selected mode. The current `inet.opp` pins statistical tests to run 0. In runners that pass the fixed run directly, it takes precedence over `-r`. Check the actual run numbers before making claims about other runs.
 
 ## Diagnose failures
 
 Rerun the failed selection serially and retain the log:
 
 ```bash
-opp_run_statistical_tests --load . -p inet -m debug -w '^examples/wireless(/|$)' \
-    --no-concurrent -l INFO -L INFO --log-file statistical-wireless.log
+opp_run_statistical_tests "${scope[@]}" \
+    --no-concurrent -l INFO -L INFO --log-file statistical.log
 ```
 
-Expected scalars live at `statistics/<simulation-directory>/<ini-file>-<config>-#<run>.sca`. Missing references report `ERROR`. Look for a fresh `.diff` beside the reference and a `.csv` when common rows changed. A prior CSV can outlive a comparison that creates no new CSV.
+Expected scalars live at `statistics/<simulation-directory>/<ini-file>-<config>-#<run>.sca`. Missing references report `ERROR`. A sparse baseline checkout can omit a file present in its pinned commit. [Check and restore the reference](../../references/command-execution.md#check-for-a-sparse-baseline-file)
+
+Look for a fresh `.diff` beside the reference and a `.csv` when common rows changed. A prior CSV can outlive a comparison that creates no new CSV.
 
 In `opp_repl.test.statistical`, comparison normally checks exact scalar values after applying result filters. Check any configured threshold separately from the CSV's diagnostic relative-error column. The runner's stored/current comparison uses `only_stored` and `only_current` for rows unique to either side. The Python comparator's `only_1` and `only_2` aliases refer to the first and second inputs. `different` contains changed values for keys found on both sides.
 

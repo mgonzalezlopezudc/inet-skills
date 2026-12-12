@@ -9,54 +9,30 @@ For INET standards evidence, follow the active checkout's route for deriving tes
 
 Use the installed `inet_process_standards`. The `inet-skills` source repository also provides `./bin/inet_process_standards`. Resolve `<standards-root>` to the shared standards directory when available, commonly the workspace sibling `inet-standards`. Use `<standards-root>/processed/ieee` as `<corpus-output>` for the shared IEEE index and keep using that path across audits. If the workspace only provides checkout-local standards, reuse its existing corpus or build once under its ignored `standards/processed` directory.
 
-Select the edition and document ID before querying. [Reviewed documents](references/documents.md)
+Set `standards_root` to the PDF directory and `pdf` to the filename for the selected edition. [Reviewed documents](references/documents.md)
 
 ```sh
 inet_process_standards status \
-  --standards-dir <standards-root> --output <corpus-output>
+  --standards-dir "$standards_root" --output "$standards_root/processed/ieee" \
+  --pdf "$standards_root/$pdf"
 ```
 
-`status` selects a source PDF with `--pdf`, while `lint` and retrieval select a document ID with `--document`. Check the reported corpus and document states even when `status` exits zero. Reuse a ready, fresh document. A build replaces its output corpus, so include all reviewed IEEE sources available in the shared directory via repeated `--pdf` options when rebuilding the shared index. Use a separate output only for intentional partial builds or extractor comparisons. Keep generated output outside commits.
+`status --pdf` checks the source PDF. An unfiltered status also lists unrelated PDFs in the shared source directory as missing. Check for `corpus=ready` and `fresh` for the requested edition. A build replaces its output corpus, so include all reviewed IEEE sources available in the shared directory when rebuilding. Use a separate output for partial builds or extractor comparisons.
 
 ```sh
 inet_process_standards build \
-  --standards-dir <standards-root> --output <corpus-output> \
-  --pdf <standards-root>/80211-2016.pdf --pdf <standards-root>/80211-2024.pdf \
-  --pdf <standards-root>/80211be-2024.pdf --pdf <standards-root>/802154-2024.pdf
-inet_process_standards lint \
-  --standards-dir <standards-root> --output <corpus-output> --json
+  --standards-dir "$standards_root" --output "$standards_root/processed/ieee" \
+  --pdf "$standards_root/80211-2016.pdf" --pdf "$standards_root/80211-2024.pdf" \
+  --pdf "$standards_root/80211be-2024.pdf" --pdf "$standards_root/802154-2024.pdf"
 ```
 
-Use `get clause`, `get table`, or `get figure` for known labels. Include `--document` for labels shared across editions or amendments.
+Use `get` with an object kind and label or a canonical node ID found by `search`. Use `--document` to disambiguate labels and definitions across editions. `define` performs an exact, case-insensitive lookup.
 
 ```sh
 inet_process_standards get clause 10.25.2 --document ieee80211-2024 \
-  --standards-dir <standards-root> --output <corpus-output> --json
+  --output "$standards_root/processed/ieee" --json
 ```
 
-Use `define` for an exact, case-insensitive term lookup. Select a document for terms changed by an amendment.
-
-```sh
-inet_process_standards define "access point" --document ieee80211-2024 \
-  --standards-dir <standards-root> --output <corpus-output> --json
-```
-
-Use `refs` for outgoing references, including unresolved or ambiguous targets. `referenced-by` returns only references that resolved to the requested canonical node. Both commands have a result limit.
-
-```sh
-inet_process_standards refs clause 10.25.2 --document ieee80211-2024 \
-  --standards-dir <standards-root> --output <corpus-output> --json
-inet_process_standards referenced-by clause 10.25.3 --document ieee80211-2024 \
-  --standards-dir <standards-root> --output <corpus-output> --json
-```
-
-Use `search` to discover canonical node IDs accepted by `get`. Add `--children`, `--ancestors`, or `--context <characters>` to `get` when the surrounding structure matters.
-
-```sh
-inet_process_standards search "<clause, table, field, or distinctive phrase>" \
-  --standards-dir <standards-root> --output <corpus-output> --json
-inet_process_standards get <canonical-node-id> \
-  --standards-dir <standards-root> --output <corpus-output> --json
-```
+Use `refs` for outgoing references, including unresolved or ambiguous targets. `referenced-by` lists only incoming references that resolved to the requested node. Add `--children`, `--ancestors`, or `--context <characters>` to `get` for surrounding structure. Pass the same `--output` to every lookup.
 
 Consult the source PDF for extraction gaps, figures or layouts, ambiguous references, page verification, or a request for the original. For layout text, reuse a full export in the shared `<standards-root>/processed/text` directory when available. For individual pages, stream `pdftotext -layout -f <first-page> -l <last-page> <pdf> -` to the search or viewer. Cite the edition and clause, table, figure, or definition with its physical PDF page or source-span locator. Identify whether the cited material is normative or informative and flag unresolved references that affect the claim. Include the canonical node ID for corpus-derived evidence.

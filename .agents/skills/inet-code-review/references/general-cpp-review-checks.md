@@ -1,7 +1,5 @@
 # C++ contract checks
 
-Use the relevant probes with the active project's correctness and architecture procedure.
-
 ## API and dispatch
 
 - **[RP-CPP-API-SIGNATURE-ENUM]** Trace a changed signature or enum through overrides, default implementations, switches, serializers, and generated or external consumers.
@@ -12,7 +10,6 @@ Use the relevant probes with the active project's correctness and architecture p
 ## Ownership and callbacks
 
 - **[RP-CPP-OWNERSHIP-TRANSITIONS]** Identify ownership across callbacks and returns, including ignored results. For a borrowed value stored for later use, locate its destruction and the latest permitted access.
-- **[RP-CPP-OWNERSHIP-DISPOSITION]** For each execution path, determine whether ownership is retained, transferred, or ended by deletion.
 - **[RP-CPP-CALLBACK-REENTRANCY]** Inspect actual implementations and permitted extensions for reentrancy. If a callback can erase the current item, replace pending state, or destroy the target, trace the subsequent accesses and the cleanup owner.
 - **[RP-CPP-ATOMIC-STATE]** Publish consistent state before synchronous observers run. If a completion callback can install a new request, detach the completed request before notification when the contract permits it.
 

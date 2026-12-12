@@ -2,8 +2,8 @@
 
 Ask whether the assertion checks a specific behavior worth preserving and would detect a plausible regression in it. Keep the primary verdict **Outside standard scope** and make two separate judgments.
 
-1. **Correctness.** Identify the intended contract and its source. It may be a model API, a design decision, another specification, a reference simulator, or an approved baseline. State the preconditions, what the assertion actually compares, and why the expected result follows. Check whether a plausible violation could pass or a permitted change could fail. A baseline can establish the expected value of a particular run. A stronger claim, such as fairness across flows or stability across seeds, needs a check that distinguishes those outcomes.
-2. **Usefulness.** Name the fault the assertion could expose and why it matters. Inspect complementary tests before claiming redundancy. Prefer a known bad revision or a controlled perturbation and a working control when runtime verification is in scope. State what actually ran. A concrete static counterexample can show the limits of a check without running it. Weigh discrimination, coverage of the relevant boundary, stability, and maintenance cost.
+1. **Correctness.** Identify the contract source, such as an API, design decision, reference simulator, or approved baseline. Apply the same false-pass and false-rejection checks used for normative claims. A baseline can establish the expected value of a specific run. Fairness across flows or stability across seeds needs observations across the relevant flows or runs.
+2. **Usefulness.** Name the fault the assertion could expose. Cite the other test before claiming redundancy. When runtime evidence is in scope, compare a known bad revision or a controlled perturbation with a working control.
 
 | Correctness | Meaning |
 | --- | --- |

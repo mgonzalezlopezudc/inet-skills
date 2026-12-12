@@ -9,8 +9,6 @@ Follow [project-guidance-discovery.md](../../references/project-guidance-discove
 
 ## Inspect the changed contract
 
-Select references by effective behavior, including configuration-induced changes.
-
 - [C++](references/general-cpp-review-checks.md) for APIs, ownership, callbacks, and algorithm boundaries.
 - [OMNeT++](references/omnetpp-review-checks.md) for events, initialization, messages, signals, NED, INI, MSG, and determinism.
 - [INET](references/inet-review-checks.md) for packet and tag contracts, protocol integration, queues, serializers, and lifecycle operations.
@@ -24,4 +22,4 @@ See [INET-specific traps](references/common-agent-pitfalls.md), [bug-pattern exa
 
 ## Run the compliance pass and report
 
-Run the project's canonical checklists after the independent correctness pass and apply the current exception ledgers. Link a checklist result to an already reported correctness finding when they share one mechanism. Treat unavailable verification as a coverage gap, and use the project's decision-question category for genuine unresolved rule conflicts. If the implemented behavior is correct and a separate handoff misdescribes it, report the description error as such. Follow the active procedure's finding threshold, severity basis, and report order.
+Run the project's canonical checklists after the independent correctness pass. Apply the current exception ledgers and link checklist results to any correctness finding with the same mechanism. Use the project's decision-question category for unresolved rule conflicts.

@@ -37,8 +37,8 @@ def parse_arguments() -> argparse.Namespace:
         choices=("line", "step", "scatter"),
         default="line",
     )
-    parser.add_argument("--start-time", type=float)
-    parser.add_argument("--end-time", type=float)
+    parser.add_argument("--start-time", type=float, help="Window start in seconds")
+    parser.add_argument("--end-time", type=float, help="Window end in seconds (exclusive)")
     parser.add_argument("--title")
     parser.add_argument("--ylabel")
     parser.add_argument("--output", type=Path, required=True)
@@ -60,9 +60,9 @@ def validate_arguments(arguments: argparse.Namespace) -> None:
     if (
         arguments.start_time is not None
         and arguments.end_time is not None
-        and arguments.end_time < arguments.start_time
+        and arguments.end_time <= arguments.start_time
     ):
-        raise ValueError("--end-time must not precede --start-time")
+        raise ValueError("--end-time must follow --start-time")
     if arguments.max_series < 1:
         raise ValueError("--max-series must be positive")
     if arguments.max_points is not None and arguments.max_points < 2:
@@ -90,13 +90,18 @@ def main() -> None:
     validate_arguments(arguments)
     results.set_inputs(arguments.inputs)
 
+    bounded_step = (
+        arguments.kind == "step"
+        and arguments.start_time is not None
+        and arguments.end_time is not None
+    )
     query_options = dict(
         include_attrs=True,
         include_runattrs=True,
         include_itervars=True,
         omit_empty_vectors=True,
     )
-    if arguments.start_time is not None:
+    if arguments.start_time is not None and not bounded_step:
         query_options["start_time"] = arguments.start_time
     if arguments.end_time is not None:
         query_options["end_time"] = arguments.end_time
@@ -135,12 +140,21 @@ def main() -> None:
     downsampled = False
 
     for index, row in vectors.iterrows():
-        times = np.asarray(row["vectime"], dtype=float)
-        values = np.asarray(row["vecvalue"], dtype=float)
+        times = np.atleast_1d(np.asarray(row["vectime"], dtype=float))
+        values = np.atleast_1d(np.asarray(row["vecvalue"], dtype=float))
         if len(times) != len(values) or len(times) == 0:
             raise RuntimeError(f"Malformed or empty vector row {index}")
         if np.any(np.diff(times) < 0):
             raise RuntimeError(f"Non-monotonic timestamps in vector row {index}")
+
+        if bounded_step:
+            # Keep the last recorded state at or before the left edge.
+            state_index = np.searchsorted(times, arguments.start_time, side="right") - 1
+            if state_index >= 0:
+                times = np.concatenate(([arguments.start_time], times[state_index + 1:]))
+                values = values[state_index:]
+            times = np.append(times, arguments.end_time)
+            values = np.append(values, values[-1])
 
         display_times, display_values = downsample(
             times,
@@ -161,6 +175,8 @@ def main() -> None:
     axis.set_ylabel(arguments.ylabel or str(vectors.iloc[0]["name"]))
     axis.set_title(arguments.title or str(vectors.iloc[0]["name"]))
     axis.grid(True, alpha=0.3)
+    if bounded_step:
+        axis.set_xlim(arguments.start_time, arguments.end_time)
     if len(vectors) > 1:
         axis.legend(fontsize="small")
 
@@ -171,7 +187,7 @@ def main() -> None:
 
     print(f"Created {arguments.output}")
     if downsampled:
-        print("Applied display-only uniform downsampling; computations used no reduction.")
+        print("Applied display-only uniform downsampling.")
 
 
 if __name__ == "__main__":

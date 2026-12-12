@@ -11,7 +11,7 @@ Use [project-guidance-discovery.md](../../references/project-guidance-discovery.
 
 Follow the plan procedure and its linked design guidance. Trace the effective caller, owner, consumers, and configuration. Justify additional state, deferred work, or safeguards against actual lifecycle and event behavior. Identify design-critical unknowns and distinguish proposed tests from executed evidence.
 
-Check the current series and protocol-test artifact requirements independently of the plan procedure's approval status. Use the checkout's plan format, location, and revision process. Record the plan revision and the source and scope of any approval. A request to prepare a plan authorizes planning.
+Check the current series and protocol-test artifact requirements independently of the plan procedure's approval status. Record approval against the plan revision and scope.
 
 Use [inet-agent-orchestration](../inet-agent-orchestration/SKILL.md#implementation-plan-handoffs) when independent investigations can change the design or verification, or when the task calls for independent plan review. For a small plan with clear ownership and direct verification, follow the checkout's plan checklist directly.
 

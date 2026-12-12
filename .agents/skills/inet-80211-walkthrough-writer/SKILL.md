@@ -21,9 +21,9 @@ Use the walkthrough contract for authored sections, evidence statuses, and the l
 
 Inspect the scenario and retained sessions. For new evidence, run and report under one session ID, and publish its generated blocks when editing the walkthrough. [Analyzer commands](references/analysis-machinery.md)
 
-Validate the document with the skill's script.
+Set `skill_dir` to this skill's directory and `walkthrough` to the document path.
 
 ```sh
-python3 <skill-dir>/scripts/validate_walkthrough.py \
-  --require-analysis-visuals path/to/walkthrough.md
+python3 "$skill_dir/scripts/validate_walkthrough.py" \
+  --require-analysis-visuals "$walkthrough"
 ```

@@ -23,8 +23,11 @@ SCHEMA = json.loads(
 
 class VerificationNormalizerTest(unittest.TestCase):
     def normalize(self, fixture: str, runner: str, exit_code: int) -> dict:
+        return self.normalize_text((FIXTURES / fixture).read_text(), runner, exit_code)
+
+    def normalize_text(self, text: str, runner: str, exit_code: int) -> dict:
         result = NORMALIZER.normalize(
-            text=(FIXTURES / fixture).read_text(),
+            text=text,
             runner=runner,
             command=f"run {runner}",
             working_directory="/work/inet",
@@ -54,7 +57,35 @@ class VerificationNormalizerTest(unittest.TestCase):
     def test_module_build_error(self) -> None:
         result = self.normalize("module-build-error.log", "module", 2)
         self.assertEqual("ERROR", result["status"])
+        self.assertIsNone(result["cases_executed"])
         self.assertEqual("build", result["first_causal_failure"]["kind"])
+
+    def test_native_omnetpp_summary(self) -> None:
+        cases = (
+            ("PASS", 0, (2, 0, 0, 0, 0), "PASS", 2),
+            ("FAIL", 1, (1, 1, 0, 0, 0), "FAIL", 2),
+            ("ERROR", 1, (0, 0, 1, 0, 0), "ERROR", 1),
+            ("PASS", 0, (0, 0, 0, 1, 0), "PASS", 1),
+            ("PASS", 0, (0, 0, 0, 0, 1), "NOT_RUN", 0),
+        )
+        for aggregate, exit_code, counts, status, executed in cases:
+            with self.subTest(counts=counts):
+                passed, failed, errored, expected, skipped = counts
+                log = (
+                    f"PASS: {passed}   FAIL: {failed}   ERROR: {errored}   "
+                    f"EXPECTEDFAIL: {expected}   SKIPPED: {skipped}\n\n"
+                    f"Aggregate result: {aggregate}\n"
+                )
+                result = self.normalize_text(log, "module", exit_code)
+                self.assertEqual((status, executed), (result["status"], result["cases_executed"]))
+
+    def test_selected_cases_in_a_dry_run_were_not_executed(self) -> None:
+        result = self.normalize_text(
+            "Selected 1 test\nTested test (1 sequential): SKIP (expected) (Dry run)\n",
+            "opp_repl",
+            0,
+        )
+        self.assertEqual(("NOT_RUN", 0), (result["status"], result["cases_executed"]))
 
     def test_zero_selection_is_not_run(self) -> None:
         result = self.normalize("zero-selection.log", "unit", 0)
@@ -130,6 +161,10 @@ class VerificationNormalizerTest(unittest.TestCase):
 
     def test_nonzero_exit_overrides_single_pass_summary(self) -> None:
         result = self.normalize("opp-repl-single-pass.log", "opp_repl", 1)
+        self.assertEqual(("ERROR", 1), (result["status"], result["cases_executed"]))
+
+    def test_nonzero_exit_overrides_expected_single_summary(self) -> None:
+        result = self.normalize_text("Fingerprint test result: FAIL (expected)\n", "fingerprint", 1)
         self.assertEqual(("ERROR", 1), (result["status"], result["cases_executed"]))
 
     def test_nonzero_exit_overrides_aggregate_pass_summary(self) -> None:
