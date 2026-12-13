@@ -6,6 +6,8 @@ Handle bounded tasks directly. For delegation or independent specialist review, 
 
 For work that depends on INET project requirements, follow [project guidance discovery](.agents/references/project-guidance-discovery.md) in the active INET checkout.
 
+On this host, use `~/omnetpp` for all OMNeT++ work except commands that require the IDE. Run those commands, including headless `opp_neddoc`, in the [isolated OMNeT++ 6.5 environment](.agents/references/command-execution.md#run-ide-dependent-commands) under `~/omnetpp-6.5` (installed here as `~/omnetpp-6.5.0`).
+
 For commit messages and pull request descriptions in this repository, follow the [writing guidance for human reviewers](.agents/skills/inet-pull-request-authoring/SKILL.md#write-descriptions-for-human-review).
 
 Run the following checks after changes on a POSIX host with Python 3.11 or newer, `yaml` and `jsonschema`. The fingerprint tests use `fcntl.flock`. These checks verify package structure and executable helpers, including walkthrough validation. Use the [decision evaluations](tests/skill-suite/evaluations/README.md) to assess agent behavior separately.

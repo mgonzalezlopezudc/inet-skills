@@ -2,16 +2,18 @@
 
 ## Load the environment in the command that uses it
 
-Use the OMNeT++ installation required by the task or the checkout's setup. If the INET checkout has a trusted `.envrc` for that installation, source it from the checkout root in the same shell as the tool command.
+On this host, use `$HOME/omnetpp` for builds, simulations (including Qtenv), standalone LLDB, tests, chart exports and all other commands that run without the IDE. [Run IDE-dependent commands](#run-ide-dependent-commands) separately. On other hosts, use the checkout's configured installation.
+
+If the INET checkout has a trusted `.envrc` for the selected installation, source it from the checkout root in the same shell as the tool command.
 
 ```bash
 source ./.envrc && command -v opp_run opp_run_dbg inet
 ```
 
-For a worktree without `.envrc`, read the installation path from the known working checkout's setup. Set `omnetpp_root` to that path and run from the target INET root. The local environment template defaults to `$HOME/omnetpp`.
+If `.envrc` is missing or selects a different installation, run from the target INET root. Adjust the path on other hosts.
 
 ```bash
-export OMNETPP_ROOT="${omnetpp_root:?set the OMNeT++ installation path}"
+export OMNETPP_ROOT="$HOME/omnetpp"
 source "$OMNETPP_ROOT/setenv" -q && source ./setenv -q
 ```
 
@@ -20,6 +22,30 @@ Source the setup before enabling `set -u`. Current setup scripts read optional v
 For a separate `opp_repl` source checkout, activate the compatible Python environment containing its dependencies if needed, then source the runner checkout's `setenv`. Adding only the runner's `bin` to PATH can find a wrapper that imports an older installed `opp_repl`, or fails to import it. Check the executable and imported module in the same shell.
 
 The OMNeT++ virtual environment can lack `yaml` or `jsonschema` even when it runs simulations. For a checkout gate that starts `python3` via PATH, `PATH="/usr/bin:$PATH"` can select system Python for that gate after its imports pass.
+
+## Run IDE-dependent commands
+
+Use `$HOME/omnetpp-6.5` for the IDE launchers (`omnetpp`, `opp_ide`), Eclipse applications such as `opp_neddoc`, and tools that need IDE plug-ins. This includes headless invocations. Check what a script or make target launches and isolate only the IDE step.
+
+Run the following Bash function in the shell that will invoke the tool. Its subshell keeps the regular environment intact. Skip the checkout's `.envrc` inside it because that file selects the regular installation.
+
+```bash
+run_omnetpp_ide_tool() (
+    export OMNETPP_ROOT="$HOME/omnetpp-6.5"
+    if [[ ! -d "$OMNETPP_ROOT" ]]; then
+        export OMNETPP_ROOT="$HOME/omnetpp-6.5.0"
+    fi
+    [[ -d "$OMNETPP_ROOT/ide/configuration" ]] || {
+        echo "Missing OMNeT++ 6.5 IDE under $OMNETPP_ROOT" >&2
+        exit 1
+    }
+    source "$OMNETPP_ROOT/setenv" -q || exit 1
+    "$OMNETPP_ROOT/bin/$1" "${@:2}"
+)
+
+# From the project root, generate NED documentation outside the checkout.
+doc_output=$(mktemp -d) && run_omnetpp_ide_tool opp_neddoc -o "$doc_output" "$PWD"
+```
 
 ## Inspect launcher arguments
 
