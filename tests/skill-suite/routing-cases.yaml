@@ -2,7 +2,7 @@ version: 1
 
 cases:
   - id: localized-single-agent-change
-    prompt: Implement one understood, localized production fix in a single-agent session.
+    prompt: Simplify one production function in a single-agent session. Preserve its behavior, public interface and callers.
     expected_path: localized
     expected_skills: [inet-code-authoring]
     forbidden_skills: [inet-agent-orchestration]
@@ -43,14 +43,12 @@ cases:
     prompt: Change one numeric return expression in a computation and add its boundary test.
     expected_path: semantic
     expected_skills: [inet-code-authoring]
-    forbidden_paths: [localized, mechanical]
     required_gates: [bounded-behavior-contract, focused-verification]
 
   - id: wide-behavioral-change-rejected
     prompt: Migrate several modules to a new API and deliberately change their runtime behavior.
     expected_path: semantic
     expected_skills: [inet-code-authoring]
-    forbidden_paths: [localized, mechanical]
     required_gates: [full-pre-write-contract, affected-consumer-inventory, focused-verification]
 
   - id: semantic-safety-gates-retained

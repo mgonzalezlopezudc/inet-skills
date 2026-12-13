@@ -1,6 +1,6 @@
 ---
 name: inet-branch-cleanup
-description: Rebuild an opp_repl-tested INET topic branch as a reviewable commit series with the same final source tree. Use when the user requests a split, merge, reorder, or new authorship of existing commits. Do not use for a plan or audit alone, without opp_repl, or for a rebase onto new upstream history.
+description: Reconstruct an opp_repl-tested INET series on a fixed base when it needs mixed-hunk splits, temporary scaffolding, semantic repairs, baseline corrections, repeated regrouping or detailed attempt records. Use inet-branch-cleanup-simple for a clear linear reconstruction. Exclude planning alone, audits and upstream rebases.
 ---
 
 # INET branch cleanup

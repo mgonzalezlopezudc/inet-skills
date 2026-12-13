@@ -33,7 +33,9 @@ python3 -c 'import sys, opp_repl; print(sys.executable, opp_repl.__file__)'
 
 Check the suite runner for `--changes` and `--test-map` before using map-based execution. If the CLI lacks these flags or rejects `sim_time_limits`, load the workflow's runner revision before retrying. Keep the project recipe and change-selection scope intact.
 
-Use `--load ./inet.opp -p inet` from the INET root. Loading a directory reads every `*.opp` there, including temporary verification recipes. For serial diagnosis, use `--no-concurrent`. The current suite runners do not expose `--num-workers`.
+Run from the INET root with `--load ./inet.opp -p inet`. If the checkout has no recipe, use `--load @opp -p inet` with `INET_ROOT` pointing at it. Loading a directory reads every `*.opp` there, including temporary verification recipes. For serial diagnosis, use `--no-concurrent`. The current suite runners do not expose `--num-workers`.
+
+Use the mode required by the checkout. `--no-build` skips the INET build and requires a current library for that mode, even for dry runs that load the library during discovery. Unit, module and protocol runners can still compile support libraries and test programs.
 
 Configuration discovery can read unrelated INIs before applying the case filter, even in a dry run. For `Unknown configuration option: unused-entry-check`, check the OMNeT++ version actually used by the runner. Switch to the checkout's compatible toolchain and matching INET library before retrying.
 
@@ -66,9 +68,13 @@ An unreadable external Git directory can make a linked checkout report `fatal: n
 
 Create a clean verification worktree on its destination filesystem with `git worktree add --detach "$destination" "$ref"`. Moving an existing worktree across mounts can fail with `Invalid cross-device link`. If a runner needs baselines at a specific relative path, a free path can link to an existing pinned worktree. Verify the resolved checkout and SHA with `git -C "$baseline_path" rev-parse --show-toplevel HEAD`. Isolate writable chart outputs because the chart runner can export beside the reference images.
 
+## Compare and update baselines
+
+Follow the checkout's baseline procedure. Record the reference revision and local edits. Hold the reference and environment fixed across a source comparison. Obtain approval for exact expectation changes before replacement. Use the approved selectors, mode and simulation arguments, inspect the diff and rerun the same scoped tests. Publication requires separate authorization.
+
 ## Resolve the pinned baseline
 
-Use the checkout's baseline procedure and run the resolver in a task-owned worktree. Set `target` to the integration target ref and `kind` to `statistical` or `chart`. You can omit `--target` when the runner's default (typically `origin/HEAD` or `origin/master`) matches.
+Follow [comparison and update controls](#compare-and-update-baselines) and run the resolver in a task-owned worktree. Set `target` to the integration target ref and `kind` to `statistical` or `chart`. You can omit `--target` when the runner's default (typically `origin/HEAD` or `origin/master`) matches.
 
 ```sh
 opp_checkout_test_baselines --load ./inet.opp -p inet --target "$target" "$kind"

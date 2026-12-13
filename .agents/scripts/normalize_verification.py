@@ -22,16 +22,20 @@ NATIVE_SUMMARY_RE = re.compile(
     r"PASS:\s*(\d+)\s+FAIL:\s*(\d+)\s+ERROR:\s*(\d+)\s+"
     r"EXPECTEDFAIL:\s*(\d+)\s+SKIPPED:\s*(\d+)"
 )
-RESULT_COUNT_RE = re.compile(
-    r"\b(\d+)\s+(PASS|FAIL(?:ED)?|ERROR|SKIP|CANCEL|KEEP|INSERT|UPDATE)\b"
-    r"(?:\s+\((expected|unexpected)\))?",
-    re.IGNORECASE,
-)
-SINGLE_RESULT_RE = re.compile(
-    r"(?i)\bresult:\s*"
-    r"(PASS|FAIL(?:ED)?|ERROR|KEEP|INSERT|UPDATE)\b"
+UNCHANGED_RESULTS = {"PASS", "KEEP", "IDENTICAL"}
+CHANGED_RESULTS = {"UPDATE", "INSERT", "DIVERGENT", "DIFFERENT"}
+# Comparison verdicts are uppercase tokens. Avoid matching prose such as "2 different inputs".
+RESULT_PATTERN = (
+    r"(PASS|FAIL(?:ED)?|ERROR|SKIP|CANCEL|KEEP|INSERT|UPDATE|"
+    r"(?-i:IDENTICAL|DIVERGENT|DIFFERENT)(?=\s*(?:$|[,(]|\bin\b)))\b"
     r"(?:\s+\((expected|unexpected)\))?"
 )
+# Counts begin a summary or follow a summary delimiter. A detail such as
+# "examples/test -r 7 FAIL (unexpected)" identifies a run, not seven cases.
+RESULT_COUNT_RE = re.compile(r"(?:^|[:,(])\s*(\d+)\s+" + RESULT_PATTERN, re.I)
+OUTCOME_RE = re.compile(r"(?<!\S)" + RESULT_PATTERN + r"(?=\s|$|,)", re.I)
+SINGLE_RESULT_RE = re.compile(r"\bresult:\s*" + RESULT_PATTERN, re.I)
+CONSOLE_RESULT_RE = re.compile(r"\(1 (?:sequential|concurrent)\):\s*" + RESULT_PATTERN, re.I)
 ZERO_PATTERNS = (
     re.compile(r"\bno tests? (?:selected|matched|found)\b", re.IGNORECASE),
     re.compile(r"\b0 tests?\b", re.IGNORECASE),
@@ -50,9 +54,17 @@ ASSERTION_PATTERNS = (
     re.compile(r"\bassert(?:ion)?(?: failed| failure)?\b", re.IGNORECASE),
     re.compile(r"\bexpected\b.*\b(?:actual|got|but)\b", re.IGNORECASE),
 )
+COMPARISON_RE = re.compile(
+    r"(?:^[ \t]*|\b(?i:verdict|comparison|result)[ \t]*[:=][ \t]*|\bFAIL\s+\()"
+    r"(?:DIVERGENT|DIFFERENT)(?=[ \t]*(?:$|[,:)]))", re.M
+)
+CHANGE_PATTERNS = (
+    COMPARISON_RE,
+    re.compile(r"\bfingerprint mismatch(?:[!:)]|$)", re.I | re.M),
+    re.compile(r"[(,]\s*[1-9]\d* (?:different|only_stored|only_current)(?=[,)])"),
+)
 MISMATCH_PATTERNS = (
-    re.compile(r"\bfingerprint mismatch\b", re.IGNORECASE),
-    re.compile(r"\b(?:DIVERGENT|DIFFERENT|UPDATE|INSERT)\b", re.IGNORECASE),
+    *CHANGE_PATTERNS,
     re.compile(r"\bunexpected\b", re.IGNORECASE),
 )
 RUNNER_ERROR_PATTERNS = (
@@ -61,7 +73,7 @@ RUNNER_ERROR_PATTERNS = (
     re.compile(r"\bmalformed\b", re.IGNORECASE),
 )
 FAIL_PATTERNS = (
-    re.compile(r"\bFAILED?\b", re.IGNORECASE),
+    re.compile(r"\bFAIL(?:ED)?\b", re.IGNORECASE),
     re.compile(r"\bfailures?\s*[=:]", re.IGNORECASE),
 )
 PASS_PATTERNS = (
@@ -75,20 +87,16 @@ def strip_ansi(text: str) -> str:
     return ANSI_RE.sub("", text).replace("\r\n", "\n")
 
 
-def parse_cases(text: str) -> int | None:
-    values: list[int] = []
-    for pattern in COUNT_PATTERNS:
-        values.extend(int(match.group(1)) for match in pattern.finditer(text))
-    if values:
-        return values[-1]
+ResultCounts = dict[tuple[str, str | None], int]
 
-    counts = result_counts(text)
+
+def parse_cases(text: str, counts: ResultCounts) -> int | None:
     if counts:
-        return sum(count for (result, _), count in counts.items() if result not in {"SKIP", "CANCEL"})
-    if SINGLE_RESULT_RE.search(text):
-        return 1
-    if any(pattern.search(text) for pattern in ZERO_PATTERNS):
-        return 0
+        return sum(n for (result, _), n in counts.items() if result not in {"SKIP", "CANCEL"})
+    for pattern in COUNT_PATTERNS:
+        values = pattern.findall(text)
+        if values:
+            return int(values[-1])
     return None
 
 
@@ -96,33 +104,48 @@ def normalize_result_name(result: str) -> str:
     return "FAIL" if result.upper() == "FAILED" else result.upper()
 
 
-def result_counts(text: str) -> dict[tuple[str, str | None], int]:
+def result_counts(text: str) -> ResultCounts:
+    # opp_repl prints failed groups as indented detail after the outer summary.
+    # Keep the last summary at the shallowest level, including an empty selection.
+    selected = {}
+    depth = None
     for line in reversed(text.splitlines()):
+        indent = len(line) - len(line.lstrip())
+        if depth is not None and indent >= depth:
+            continue
+        if line.lstrip().startswith("Aggregate result:"):
+            continue
         native = NATIVE_SUMMARY_RE.fullmatch(line.strip())
         if native:
             passed, failed, errored, expected_failures, skipped = map(int, native.groups())
-            return {
+            selected = {
                 ("PASS", None): passed,
                 ("FAIL", None): failed,
                 ("ERROR", None): errored,
                 ("FAIL", "expected"): expected_failures,
                 ("SKIP", None): skipped,
             }
-        matches = RESULT_COUNT_RE.findall(line)
-        if matches:
-            counts: dict[tuple[str, str | None], int] = {}
+        elif console := CONSOLE_RESULT_RE.search(line):
+            selected = {result_key(*console.groups()): 1}
+        elif matches := RESULT_COUNT_RE.findall(line):
+            counts: ResultCounts = {}
             for count, result, expectation in matches:
-                key = (normalize_result_name(result), expectation.lower() or None)
+                key = result_key(result, expectation)
                 counts[key] = counts.get(key, 0) + int(count)
-            return counts
-    return {}
+            selected = counts
+        elif single := SINGLE_RESULT_RE.search(line):
+            selected = {result_key(*single.groups()): 1}
+        elif re.search(r"\b0 TOTAL\b", line) or any(p.search(line) for p in ZERO_PATTERNS):
+            selected = {("TOTAL", None): 0}
+        else:
+            continue
+        if indent == 0:
+            break
+        depth = indent
+    return selected
 
 
-def single_result(text: str) -> tuple[str, str | None] | None:
-    matches = list(SINGLE_RESULT_RE.finditer(text))
-    if not matches:
-        return None
-    result, expectation = matches[-1].groups()
+def result_key(result: str, expectation: str | None) -> tuple[str, str | None]:
     return normalize_result_name(result), expectation.lower() if expectation else None
 
 
@@ -133,82 +156,56 @@ def first_failure(text: str) -> dict[str, Any] | None:
         ("mismatch", MISMATCH_PATTERNS),
         ("runner", RUNNER_ERROR_PATTERNS),
     )
-    candidates: list[tuple[int, int, str, str]] = []
-    lines = text.splitlines()
-    for line_number, line in enumerate(lines, 1):
+    for line_number, line in enumerate(text.splitlines(), 1):
         stripped = line.strip()
-        if not stripped:
+        if not stripped or NATIVE_SUMMARY_RE.fullmatch(stripped) or stripped.startswith("Aggregate result:"):
             continue
-        for priority, (kind, patterns) in enumerate(classified):
+        outcomes = OUTCOME_RE.findall(stripped)
+        if any(tag.lower() == "expected" for _, tag in outcomes) and all(
+            tag.lower() == "expected" or (not tag and result.upper() in UNCHANGED_RESULTS)
+            for result, tag in outcomes
+        ):
+            continue
+        for kind, patterns in classified:
             if any(pattern.search(stripped) for pattern in patterns):
-                candidates.append((line_number, priority, kind, stripped[:500]))
-                break
-    if not candidates:
-        return None
-    line_number, _, kind, summary = min(candidates)
-    return {"kind": kind, "summary": summary, "source_line": line_number}
+                return {"kind": kind, "summary": stripped[:500], "source_line": line_number}
+    return None
 
 
-def detect_changed_result(text: str, runner: str) -> bool | None:
+def detect_changed_result(text: str, runner: str, counts: ResultCounts) -> bool | None:
     if runner not in {"fingerprint", "opp_repl"}:
         return None
-    if re.search(r"\b(?:UPDATE|INSERT|DIVERGENT|DIFFERENT|fingerprint mismatch)\b", text, re.IGNORECASE):
+    results = {result for (result, _), n in counts.items() if n}
+    if results & CHANGED_RESULTS or any(p.search(text) for p in CHANGE_PATTERNS):
         return True
-    if re.search(r"\bKEEP\b|\bPASS\b", text):
+    if results & UNCHANGED_RESULTS and not results & {"ERROR", "FAIL"}:
         return False
     return None
 
 
-def classify_status(text: str, runner: str, exit_code: int | None, cases: int | None) -> str:
-    counts = {key: count for key, count in result_counts(text).items() if count > 0}
-    single = single_result(text)
+def classify_status(text: str, runner: str, exit_code: int | None, cases: int | None, counts: ResultCounts) -> str:
     if cases == 0:
         return "NOT_RUN"
-    if "Test results equals to expected results" in text:
-        return "PASS" if exit_code in (None, 0) else "ERROR"
+    active = {(result, expectation) for (result, expectation), count in counts.items() if count}
+    if any(result == "ERROR" and expectation != "expected" for result, expectation in active):
+        return "ERROR"
     if "Test results differ from expected results" in text:
         if re.search(r"\bERROR\b(?!\s*\(expected\))", text):
             return "ERROR"
         return "FAIL"
+    if any(result in {"PASS", "FAIL", "SKIP", "CANCEL"} and expectation == "unexpected"
+           for result, expectation in active) or ("FAIL", None) in active:
+        return "FAIL"
     if runner in {"fingerprint", "opp_repl"} and (
-        any(
-            counts.get((result, expectation), 0)
-            for result in {"UPDATE", "INSERT"}
-            for expectation in {None, "expected", "unexpected"}
-        )
-        or (single is not None and single[0] in {"UPDATE", "INSERT"})
-        or re.search(r"\b(?:DIVERGENT|DIFFERENT)\b", text)
+        any(result in CHANGED_RESULTS for result, _ in active)
+        or COMPARISON_RE.search(text)
     ):
-        return "INCONCLUSIVE"
-    if counts:
-        if counts.get(("ERROR", "unexpected"), 0):
-            return "ERROR"
-        if any(
-            counts.get((result, "unexpected"), 0)
-            for result in {"PASS", "FAIL", "SKIP", "CANCEL"}
-        ):
-            return "FAIL"
-        if all(
-            expectation == "expected" or result in {"PASS", "KEEP"}
-            for result, expectation in counts
-        ):
-            return "PASS" if exit_code in (None, 0) else "ERROR"
-        if counts.get(("ERROR", None), 0):
-            return "ERROR"
-        if counts.get(("FAIL", None), 0):
-            return "FAIL"
-    if single is not None:
-        result, expectation = single
-        if expectation == "expected":
-            return "PASS" if exit_code in (None, 0) else "ERROR"
-        if expectation == "unexpected":
-            return "ERROR" if result == "ERROR" else "FAIL"
-        if result == "ERROR":
-            return "ERROR"
-        if result == "FAIL":
-            return "FAIL"
-        if result in {"PASS", "KEEP"}:
-            return "PASS" if exit_code in (None, 0) else "ERROR"
+        return "INCONCLUSIVE" if exit_code in (None, 0) else "ERROR"
+    if "Test results equals to expected results" in text or (
+        active and all(expectation == "expected" or result in UNCHANGED_RESULTS
+                       for result, expectation in active)
+    ):
+        return "PASS" if exit_code in (None, 0) else "ERROR"
     if any(pattern.search(text) for pattern in BUILD_ERROR_PATTERNS):
         return "ERROR"
     if any(pattern.search(text) for pattern in RUNNER_ERROR_PATTERNS):
@@ -220,6 +217,9 @@ def classify_status(text: str, runner: str, exit_code: int | None, cases: int | 
     if cases is not None and cases > 0 and any(pattern.search(text) for pattern in PASS_PATTERNS):
         return "PASS"
     return "INCONCLUSIVE"
+
+
+AUTO_DETECT = object()
 
 
 def normalize(
@@ -237,23 +237,23 @@ def normalize(
     artifacts: list[str],
     flaky: bool,
     not_run_reason: str | None = None,
-    changed_result_observed: bool | None = None,
+    changed_result_observed: bool | None | object = AUTO_DETECT,
     changed_result_expected: bool | None = None,
     changed_result_approved: bool | None = None,
 ) -> dict[str, Any]:
     if runner not in {"unit", "module", "fingerprint", "opp_repl"}:
         raise ValueError(f"unsupported runner: {runner}")
     clean = strip_ansi(text)
-    parsed_cases = parse_cases(clean)
-    cases = parsed_cases
-    status = "NOT_RUN" if not_run_reason else classify_status(clean, runner, exit_code, cases)
+    counts = result_counts(clean)
+    cases = parse_cases(clean, counts)
+    status = "NOT_RUN" if not_run_reason else classify_status(clean, runner, exit_code, cases, counts)
     if status == "NOT_RUN" and not_run_reason is None:
         not_run_reason = "zero cases executed by runner"
     failure = first_failure(clean) if status in {"FAIL", "ERROR"} else None
     observed = (
         changed_result_observed
-        if changed_result_observed is not None
-        else detect_changed_result(clean, runner)
+        if changed_result_observed is not AUTO_DETECT
+        else detect_changed_result(clean, runner, counts)
     )
     return {
         "schema_version": 1,
@@ -330,7 +330,7 @@ def main(argv: list[str] | None = None) -> int:
         changed_result_observed=(
             optional_bool(args.changed_result_observed)
             if args.changed_result_observed is not None
-            else None
+            else AUTO_DETECT
         ),
         changed_result_expected=(
             optional_bool(args.changed_result_expected)

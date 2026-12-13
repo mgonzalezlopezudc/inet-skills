@@ -9,9 +9,7 @@ Use the checkout's gate guidance for category and scope. See [project guidance d
 
 ## Capability and command discovery
 
-Run from the INET root with `--load ./inet.opp -p inet`. If the file is absent, use `--load @opp -p inet` with `INET_ROOT` pointing at the intended checkout. [Command execution](../../references/command-execution.md)
-
-Before map-based execution or loading an `inet.opp` with `sim_time_limits`, [check the active runner](../../references/command-execution.md#check-the-active-opp_repl-runner).
+[Check the runner, recipe and library](../../references/command-execution.md#check-the-active-opp_repl-runner) before selecting cases.
 
 If a required check cannot run, report `NOT_RUN` with the missing capability. For the adapter, supply `--not-run-reason '<missing capability>'`.
 
@@ -27,8 +25,8 @@ Pin the source SHAs or retained result sets. Match configuration, run, seed, sim
 
 Pass `--result-file "$result_json"` with a fresh path for each run. `--result-file -` can mix JSON and progress text on stdout. A setup error can exit before writing the JSON, so retain the log and exit status separately. Record the baseline and map revisions with these artifacts.
 
-Some tests expect `FAIL` or `ERROR`. Record the observed and expected outcomes and confirm that the failure cause matches the expectation. Baseline updater statuses `KEEP`, `INSERT`, and `UPDATE` describe store operations. Follow the checkout's baseline procedure and run the scoped test after an approved update.
+Some tests expect `FAIL` or `ERROR`. Record observed and expected outcomes and confirm the failure cause. `KEEP`, `INSERT` and `UPDATE` describe store operations. Follow the [baseline procedure](../../references/command-execution.md#compare-and-update-baselines) for replacements.
 
-For a machine-readable handoff, [normalize the console log](../../references/command-execution.md#normalize-a-test-run) with runner `opp_repl`.
+For a machine-readable handoff, [normalize the console log](../../references/command-execution.md#normalize-a-test-run) with runner `opp_repl`. For grouped runs, `cases_executed` counts outer tasks excluding skips and cancellations. Report individual ingredient checks separately when needed.
 
 Use `inet-fingerprint-regression` for trajectory changes and the result-analysis skills for scalar and vector comparisons.

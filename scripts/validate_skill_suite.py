@@ -5,9 +5,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
+import tomllib
 from collections import defaultdict
 from pathlib import Path
 from urllib.parse import unquote
@@ -88,6 +91,123 @@ def generated_metadata_paths(root: Path, manifest: dict, skill: str) -> list[Pat
     return [root / ".agents" / "skills" / skill / target for target in targets]
 
 
+PLATFORMS = ("codex", "antigravity")
+
+
+def specialist_files(manifest: dict, skills: set[str]) -> set[Path]:
+    if "inet-agent-orchestration" not in skills:
+        return set()
+    return {
+        Path(f".{platform}/agents/{name}.toml")
+        for name, spec in manifest["specialists"].items()
+        if set(spec["dependencies"]) <= skills
+        for platform in PLATFORMS
+    }
+
+
+def render_specialist(name: str, spec: dict, platform: str) -> str:
+    binding = spec[platform]
+    quote = json.dumps
+    instructions = spec["developer_instructions"].strip()
+    return (
+        "# Generated from .agents/skill-suite.yaml by --write-metadata\n"
+        f'name = {quote(name)}\n'
+        f'description = {quote(spec["description"])}\n'
+        f'developer_instructions = \'\'\'\n{instructions}\n\'\'\'\n'
+        f'nickname_candidates = {quote(spec["nickname_candidates"])}\n'
+        f'model = {quote(binding["model"])}\n'
+        f'model_reasoning_effort = {quote(binding["effort"])}\n'
+        f'sandbox_mode = {quote(spec["sandbox_mode"])}\n'
+    )
+
+
+def render_models(roles: dict) -> str:
+    lines = [
+        "# Specialist defaults",
+        "",
+        "<!-- Generated from .agents/skill-suite.yaml by --write-metadata -->",
+        "Packages include a specialist when orchestration and its required skills are present. "
+        "See [platform bindings](.agents/skills/inet-agent-orchestration/references/platform-bindings.md) "
+        "for runner selection and fallback.",
+        "",
+        "| Specialist | Codex | Antigravity |",
+        "| --- | --- | --- |",
+    ]
+    for name, spec in roles.items():
+        cells = [f"{spec[p]['model']} / {spec[p]['effort']}" for p in PLATFORMS]
+        lines.append("| " + " | ".join([name, *cells]) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def validate_agent_limits(path: Path, validation: Validation) -> None:
+    try:
+        agents = tomllib.loads(path.read_text(encoding="utf-8")).get("agents")
+    except (OSError, ValueError) as error:
+        validation.error(f"invalid platform configuration {path}: {error}")
+        return
+    if not isinstance(agents, dict):
+        validation.error(f"{path} requires an [agents] table")
+        return
+    for key in ("max_threads", "max_depth", "job_max_runtime_seconds"):
+        value = agents.get(key)
+        if type(value) is not int or value < 1:
+            validation.error(f"{path}: agents.{key} must be a positive integer")
+    if "interrupt_message" in agents and not isinstance(agents["interrupt_message"], bool):
+        validation.error(f"{path}: agents.interrupt_message must be boolean")
+
+
+def validate_specialists(root: Path, manifest: dict, validation: Validation, *, write_metadata=False) -> None:
+    roles = manifest.get("specialists")
+    if not isinstance(roles, dict) or not roles:
+        validation.error("manifest.specialists must be a nonempty mapping")
+        return
+    if not isinstance(manifest.get("skills"), dict):
+        validation.error("specialist validation requires a skills mapping")
+        return
+    skills = set(manifest["skills"])
+    for name, spec in roles.items():
+        if not re.fullmatch(r"inet-[a-z0-9-]+", str(name)) or not isinstance(spec, dict):
+            validation.error(f"invalid specialist: {name}")
+            continue
+        deps = spec.get("dependencies")
+        if not isinstance(deps, list) or not all(isinstance(d, str) and d in skills for d in deps):
+            validation.error(f"invalid specialist dependencies: {name}")
+            continue
+        mentioned = set(re.findall(r"`((?:inet-|omnetpp-|ieee)[a-z0-9-]+)`", str(spec.get("developer_instructions", ""))))
+        for unknown in sorted(mentioned - skills - roles.keys()):
+            validation.error(f"{name} names unknown skill or role {unknown}")
+        for missing in sorted((mentioned & skills) - set(deps)):
+            validation.error(f"{name} omits required skill {missing}")
+        for platform in PLATFORMS:
+            path = root / f".{platform}/agents/{name}.toml"
+            try:
+                content = render_specialist(name, spec, platform)
+                parsed = tomllib.loads(content)
+                for field in ("description", "developer_instructions", "model", "model_reasoning_effort", "sandbox_mode"):
+                    if not isinstance(parsed[field], str) or not parsed[field].strip():
+                        raise ValueError(f"invalid {field}")
+            except (KeyError, TypeError, AttributeError, ValueError) as error:
+                validation.error(f"invalid {platform} specialist {name}: {error}")
+                continue
+            if write_metadata:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            elif not path.is_file() or path.read_text(encoding="utf-8") != content:
+                validation.error(f"specialist drift: {path} (run --write-metadata)")
+    for platform in PLATFORMS:
+        validate_agent_limits(root / f".{platform}/config.toml", validation)
+        for path in (root / f".{platform}/agents").glob("inet-*.toml"):
+            if path.stem not in roles:
+                validation.error(f"undeclared specialist: {path}")
+    if not validation.errors:
+        catalog = root / "MODELS.md"
+        content = render_models(roles)
+        if write_metadata:
+            catalog.write_text(content, encoding="utf-8")
+        elif not catalog.is_file() or catalog.read_text(encoding="utf-8") != content:
+            validation.error("MODELS.md differs from specialist bindings (run --write-metadata)")
+
+
 def validate_project_guidance(root: Path, manifest: dict, validation: Validation) -> None:
     """Validate the one stable project input without asserting internal document details."""
     if "project_compatibility" in manifest:
@@ -113,7 +233,7 @@ def validate_project_guidance(root: Path, manifest: dict, validation: Validation
     for relative in resources:
         if not isinstance(relative, str) or not relative or not is_safe_relative_path(relative):
             validation.error(f"shared resource path is invalid: {relative!r}")
-        elif not (root / relative).exists():
+        elif not (root / relative).is_file():
             validation.error(f"shared resource does not resolve: {relative!r}")
 
     instruction_files = set((root / ".agents" / "skills").rglob("*.md"))
@@ -183,6 +303,8 @@ def validate_frontmatter_and_metadata(
         tools = spec.get("required_tools")
         optional_tools = spec.get("optional_tools", [])
         checkout = spec.get("checkout_requirements")
+        if not isinstance(spec.get("requires_tracked_files", False), bool):
+            validation.error(f"skills.{name}.requires_tracked_files must be boolean")
         deployment_files = spec.get("deployment_files", [])
         if not isinstance(dependencies, list):
             validation.error(f"skills.{name}.dependencies must be a list")
@@ -229,11 +351,29 @@ def validate_frontmatter_and_metadata(
                 if (
                     not isinstance(relative, str)
                     or not is_safe_relative_path(relative)
-                    or not (root / relative).exists()
+                    or not (root / relative).is_file()
                 ):
                     validation.error(
                         f"skills.{name}.deployment_files does not resolve: {relative!r}"
                     )
+                elif Path(relative).parts[0] == "bin" and not os.access(root / relative, os.X_OK):
+                    validation.error(f"packaged command is not executable: {relative}")
+
+        resources = spec.get("resources", [])
+        if not isinstance(resources, list) or any(
+            not isinstance(item, str) or not item or not is_safe_relative_path(item) for item in resources
+        ):
+            validation.error(f"skills.{name}.resources must list skill-relative files")
+            continue
+        for item in resources:
+            if not (skill_file.parent / item).is_file():
+                validation.error(f"missing skill resource: {name}/{item}")
+        allowed = skill_files(root, manifest, name)
+        for item in skill_file.parent.rglob("*"):
+            if "__pycache__" in item.parts or item.suffix == ".pyc":
+                continue
+            if not item.is_dir() and item.relative_to(root) not in allowed:
+                validation.error(f"undeclared skill file: {item.relative_to(root)}")
 
         try:
             expected = render_metadata(spec.get("metadata", {}))
@@ -432,100 +572,111 @@ def validate_dependencies_and_profiles(manifest: dict, validation: Validation) -
 
 def validate_fixtures(root: Path, manifest: dict, validation: Validation) -> None:
     names = set(manifest.get("skills", {}))
-    activation_path = root / "tests" / "skill-suite" / "activation-cases.yaml"
-    workflow_path = root / "tests" / "skill-suite" / "workflow-cases.yaml"
-    routing_path = root / "tests" / "skill-suite" / "routing-cases.yaml"
-    try:
-        activation = load_yaml(activation_path).get("cases", [])
-        workflows = load_yaml(workflow_path).get("cases", [])
-        routing = load_yaml(routing_path).get("cases", [])
-    except ValueError as exc:
-        validation.error(str(exc))
-        return
-
-    ids: set[str] = set()
+    allowed_paths = {"localized", "mechanical", "semantic", "orchestrated"}
     positive_coverage: set[str] = set()
     negative_coverage: set[str] = set()
-    for case in activation:
-        if not isinstance(case, dict):
-            validation.error("activation case must be a mapping")
+    areas: set[str] = set()
+
+    for kind in ("activation", "workflow", "routing"):
+        path = root / "tests" / "skill-suite" / f"{kind}-cases.yaml"
+        try:
+            cases = load_yaml(path).get("cases")
+        except ValueError as exc:
+            validation.error(str(exc))
             continue
-        case_id = case.get("id")
-        if not isinstance(case_id, str) or not case_id:
-            validation.error("activation case has no id")
+        if not isinstance(cases, list) or not cases:
+            validation.error(f"{kind} fixtures require a nonempty case list")
             continue
-        if case_id in ids:
-            validation.error(f"duplicate activation case id: {case_id}")
-        ids.add(case_id)
-        if not isinstance(case.get("prompt"), str) or not case["prompt"].strip():
-            validation.error(f"activation case {case_id} has no prompt")
-        expected = set(case.get("expected_skills", []))
-        forbidden = set(case.get("forbidden_skills", []))
-        if not expected and not forbidden:
-            validation.error(f"activation case {case_id} has no assertion")
-        for unknown in sorted((expected | forbidden) - names):
-            validation.error(f"activation case {case_id} names unknown skill {unknown}")
-        positive_coverage.update(expected)
-        negative_coverage.update(forbidden)
+        ids: set[str] = set()
+        for case in cases:
+            if not isinstance(case, dict):
+                validation.error(f"{kind} case must be a mapping")
+                continue
+            case_id = case.get("id")
+            if not isinstance(case_id, str) or not case_id.strip():
+                validation.error(f"{kind} case has no id")
+                continue
+            if case_id in ids:
+                validation.error(f"duplicate {kind} case id: {case_id}")
+            ids.add(case_id)
+            label = f"{kind} case {case_id}"
+            if not isinstance(case.get("prompt"), str) or not case["prompt"].strip():
+                validation.error(f"{label} has no prompt")
+
+            def strings(key: str) -> set[str]:
+                items = case.get(key, [])
+                if not isinstance(items, list) or not all(isinstance(s, str) and s.strip() for s in items):
+                    validation.error(f"{label} needs a list of nonempty strings for {key}")
+                    return set()
+                return set(items)
+
+            expected = strings("expected_skills")
+            forbidden = strings("forbidden_skills")
+            if not expected and not forbidden:
+                validation.error(f"{label} has no skill assertion")
+            for skill in sorted(expected & forbidden):
+                validation.error(f"{label} both requires and forbids {skill}")
+            for unknown in sorted((expected | forbidden) - names):
+                validation.error(f"{label} names unknown skill {unknown}")
+            if kind == "activation":
+                positive_coverage.update(expected)
+                negative_coverage.update(forbidden)
+                continue
+            if not strings("required_gates"):
+                validation.error(f"{label} needs required_gates")
+            if kind == "workflow":
+                area = case.get("area")
+                if not isinstance(area, str) or not area.strip():
+                    validation.error(f"{label} has no area")
+                else:
+                    areas.add(area)
+            else:
+                route = case.get("expected_path")
+                if not isinstance(route, str) or route not in allowed_paths:
+                    validation.error(f"{label} has invalid expected_path")
+                if "forbidden_paths" in case:
+                    validation.error(f"{label} must use expected_path alone, remove forbidden_paths")
 
     for skill in sorted(names - positive_coverage):
         validation.error(f"skill has no positive activation case: {skill}")
     for skill in sorted(names - negative_coverage):
         validation.error(f"skill has no negative activation case: {skill}")
-
-    workflow_ids: set[str] = set()
-    areas: set[str] = set()
-    for case in workflows:
-        if not isinstance(case, dict):
-            validation.error("workflow case must be a mapping")
-            continue
-        case_id = case.get("id")
-        if not isinstance(case_id, str) or not case_id:
-            validation.error("workflow case has no id")
-            continue
-        if case_id in workflow_ids:
-            validation.error(f"duplicate workflow case id: {case_id}")
-        workflow_ids.add(case_id)
-        areas.add(case.get("area"))
-        expected = set(case.get("expected_skills", []))
-        for unknown in sorted(expected - names):
-            validation.error(f"workflow case {case_id} names unknown skill {unknown}")
-        gates = case.get("required_gates")
-        if not isinstance(gates, list) or not gates or not all(isinstance(gate, str) for gate in gates):
-            validation.error(f"workflow case {case_id} needs semantic required_gates")
     missing_areas = REQUIRED_WORKFLOW_AREAS - areas
     if missing_areas:
         validation.error(f"workflow fixtures omit areas: {sorted(missing_areas)}")
 
-    allowed_paths = {"localized", "mechanical", "semantic", "orchestrated"}
-    routing_ids: set[str] = set()
-    for case in routing:
-        if not isinstance(case, dict):
-            validation.error("routing case must be a mapping")
-            continue
-        case_id = case.get("id")
-        if not isinstance(case_id, str) or not case_id:
-            validation.error("routing case has no id")
-            continue
-        if case_id in routing_ids:
-            validation.error(f"duplicate routing case id: {case_id}")
-        routing_ids.add(case_id)
-        if case.get("expected_path") not in allowed_paths:
-            validation.error(f"routing case {case_id} has invalid expected_path")
-        expected = set(case.get("expected_skills", []))
-        forbidden = set(case.get("forbidden_skills", []))
-        for unknown in sorted((expected | forbidden) - names):
-            validation.error(f"routing case {case_id} names unknown skill {unknown}")
-        if not case.get("required_gates"):
-            validation.error(f"routing case {case_id} has no required_gates")
+
+def tracked_file_issue(project: Path, relative: str) -> str | None:
+    path = project / relative
+    if not path.is_file():
+        return f"missing required file {path}"
+    git = shutil.which("git")
+    if git is None:
+        return f"cannot verify tracked file {path} without Git"
+    result = subprocess.run([git, "-C", str(project), "ls-files", "--error-unmatch", "--", relative],
+                            capture_output=True)
+    if result.returncode:
+        return f"file is not tracked in the active checkout: {path}"
+    return None
 
 
-def conditional_skill_names(manifest: dict) -> set[str]:
-    names: set[str] = set()
-    for profile in manifest.get("profiles", {}).values():
-        if isinstance(profile, dict) and profile.get("activation_requires"):
-            names.update(profile.get("skills", []))
-    return names
+def skill_files(root: Path, manifest: dict, name: str) -> set[Path]:
+    directory = Path(".agents/skills") / name
+    files = {directory / "SKILL.md"}
+    files.update(path.relative_to(root) for path in generated_metadata_paths(root, manifest, name))
+    files.update(directory / item for item in manifest["skills"][name].get("resources", []))
+    return files
+
+
+def deployment_inventory(root: Path, manifest: dict, skills: set[str]) -> set[Path]:
+    resources = set(manifest["shared_resources"])
+    resources.update(manifest["verification_results"][key] for key in ("schema", "adapter"))
+    files = specialist_files(manifest, skills)
+    for name in skills:
+        files.update(skill_files(root, manifest, name))
+        resources.update(manifest["skills"][name].get("deployment_files", []))
+    files.update(map(Path, resources))
+    return files
 
 
 def validate_capabilities(
@@ -536,7 +687,11 @@ def validate_capabilities(
     *,
     check_tools: bool,
     strict_capabilities: bool,
+    selected: set[str] | None = None,
 ) -> None:
+    skills = {name: spec for name, spec in manifest.get("skills", {}).items()
+              if selected is None or name in selected}
+
     def capability_issue(message: str) -> None:
         (validation.error if strict_capabilities else validation.warn)(message)
 
@@ -550,69 +705,88 @@ def validate_capabilities(
                 # for a protected action, even when optional task capabilities are being checked.
                 validation.error(f"missing project guidance entrypoint: {path}")
 
-        conditional = conditional_skill_names(manifest)
-        for name, spec in manifest.get("skills", {}).items():
+        for name, spec in skills.items():
             if not isinstance(spec, dict):
                 continue
             requirements = spec.get("checkout_requirements", {})
             if not isinstance(requirements, dict):
                 continue
             for relative in requirements.get("required", []):
-                path = project_root / relative
-                if not path.exists():
-                    message = f"skill {name} unavailable; missing checkout file {path}"
-                    if name in conditional:
-                        validation.warn(message)
-                    else:
-                        capability_issue(message)
+                if spec.get("requires_tracked_files"):
+                    issue = tracked_file_issue(project_root, relative)
+                    if issue:
+                        report = validation.warn if selected is None else validation.error
+                        report(f"skill {name} unavailable: {issue}")
+                elif not (project_root / relative).exists():
+                    capability_issue(f"skill {name} unavailable; missing checkout file {project_root / relative}")
             for relative in requirements.get("optional", []):
-                path = project_root / relative
-                if not path.exists():
-                    validation.warn(f"optional capability unavailable for skill {name}: {path}")
-
-        for profile_name, profile in manifest.get("profiles", {}).items():
-            requirements = profile.get("activation_requires", {}) if isinstance(profile, dict) else {}
-            for relative in requirements.get("all_files", []):
-                path = project_root / relative
-                if not path.exists():
-                    validation.warn(f"profile {profile_name} unavailable; missing {path}")
+                if not (project_root / relative).exists():
+                    validation.warn(f"optional capability unavailable for skill {name}: {project_root / relative}")
 
     if check_tools:
         local_bins = [root / "bin"]
         if project_root is not None:
             local_bins.append(project_root / "bin")
+        search_path = os.pathsep.join([os.environ.get("PATH", os.defpath), *map(str, local_bins)])
         tools = sorted(
             {
                 tool
-                for spec in manifest.get("skills", {}).values()
+                for spec in skills.values()
                 if isinstance(spec, dict)
                 for tool in spec.get("required_tools", [])
             }
         )
         for tool in tools:
-            present = shutil.which(tool) is not None or any((base / tool).is_file() for base in local_bins)
-            if not present:
+            if not shutil.which(tool, path=search_path):
                 capability_issue(f"required tool is unavailable in PATH or checkout bin/: {tool}")
         optional_tools = sorted(
             {
                 tool
-                for spec in manifest.get("skills", {}).values()
+                for spec in skills.values()
                 if isinstance(spec, dict)
                 for tool in spec.get("optional_tools", [])
             }
         )
         for tool in optional_tools:
-            present = shutil.which(tool) is not None or any((base / tool).is_file() for base in local_bins)
-            if not present:
+            if not shutil.which(tool, path=search_path):
                 validation.warn(f"optional tool is unavailable in PATH or checkout bin/: {tool}")
 
 
-def validate_deployment_artifacts(path: Path | None, validation: Validation) -> None:
+def validate_deployment_artifacts(
+    path: Path | None, validation: Validation, manifest: dict | None = None, *, root: Path | None = None
+) -> set[str] | None:
     if path is None:
-        return
-    if not path.exists():
+        return None
+    if not path.is_dir():
         validation.error(f"deployment root does not exist: {path}")
-        return
+        return None
+    declared = None
+    if manifest is not None and not validation.errors:
+        assert root is not None
+        record_path = Path(".agents/deployment.json")
+        try:
+            record = json.loads((path / record_path).read_text())
+            profile = record["profile"]
+            declared = expand_profile(profile, manifest["profiles"], validation)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            validation.error(f"invalid deployment record: {error}")
+            return None
+        if validation.errors:
+            return None
+        if record.get("skills") != sorted(declared) or record.get("manifest_version") != manifest["version"]:
+            validation.error(f"deployment record differs from profile {profile}")
+        expected = deployment_inventory(root, manifest, declared)
+        actual = {p.relative_to(path) for p in path.rglob("*") if p.is_file()} - {record_path}
+        for relative in sorted(expected - actual):
+            validation.error(f"missing deployed file: {relative}")
+        for relative in sorted(actual - expected):
+            validation.error(f"unexpected deployed file: {relative}")
+        for relative in sorted(actual & expected):
+            source, deployed = root / relative, path / relative
+            if deployed.read_bytes() != source.read_bytes():
+                validation.error(f"deployed content differs: {relative}")
+            if (source.stat().st_mode ^ deployed.stat().st_mode) & 0o111:
+                validation.error(f"deployed executable permissions differ: {relative}")
     for artifact in path.rglob("*"):
         if artifact.name == "__pycache__" or artifact.suffix == ".pyc":
             validation.error(f"forbidden generated deployment artifact: {artifact}")
@@ -624,6 +798,7 @@ def validate_deployment_artifacts(path: Path | None, validation: Validation) -> 
                 validation.error(
                     f"broken deployed Markdown reference: {source.relative_to(path)} -> {raw_target}"
                 )
+    return declared
 
 
 def validate_verification_support(root: Path, manifest: dict, validation: Validation) -> None:
@@ -698,12 +873,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--deployment-root",
         type=Path,
-        help="reject __pycache__ and *.pyc under an assembled deployment tree",
+        help="check packaged references, specialist availability and generated artifacts",
     )
     parser.add_argument(
         "--write-metadata",
         action="store_true",
-        help="regenerate both platform metadata targets from the manifest",
+        help="regenerate skill metadata, specialist TOMLs and MODELS.md from the manifest",
     )
     parser.add_argument(
         "--check",
@@ -727,22 +902,23 @@ def main(argv: list[str] | None = None) -> int:
     if manifest.get("version") != 1:
         validation.error("manifest version must be 1")
     validate_project_guidance(root, manifest, validation)
+    validate_specialists(root, manifest, validation, write_metadata=args.write_metadata)
     validate_frontmatter_and_metadata(
         root, manifest, validation, write_metadata=args.write_metadata
     )
     validate_references(root, manifest, validation)
     validate_dependencies_and_profiles(manifest, validation)
     validate_fixtures(root, manifest, validation)
+    deployment = args.deployment_root.resolve() if args.deployment_root else None
+    selected = validate_deployment_artifacts(deployment, validation, manifest, root=root)
     validate_capabilities(
-        root,
+        deployment or root,
         args.project_root.resolve() if args.project_root else None,
         manifest,
         validation,
         check_tools=args.check_tools,
         strict_capabilities=args.strict_capabilities,
-    )
-    validate_deployment_artifacts(
-        args.deployment_root.resolve() if args.deployment_root else None, validation
+        selected=selected,
     )
     validate_verification_support(root, manifest, validation)
 

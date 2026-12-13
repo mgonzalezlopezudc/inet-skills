@@ -42,4 +42,4 @@ Continue within the agreed stage while decisions are pending. At a checkpoint, r
 
 Before publication, compare the accepted candidate chain with fresh scoped results at the pinned final source SHA. Account for every changed path, including removals and intermediate changes that cancel. Leave unresolved or rejected changes outside the accepted chain. Follow the active checkout's procedure for attribution, approvals, and required source pin trailers when the publication includes a source series. For a baseline-only publication request, preserve source history and report any required pin work outside that scope.
 
-After an approved replacement, rerun the same scoped tests. Publication requires its own authorization. Record the verified remote revision and outcome for each baseline repository involved.
+Follow the [baseline procedure](../../references/command-execution.md#compare-and-update-baselines) for replacement and verification. Record the verified remote revision and outcome for each authorized publication.

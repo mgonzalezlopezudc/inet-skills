@@ -18,10 +18,10 @@ Record the one-to-one replay plan, [scoped test selectors](../inet-opp-repl/SKIL
 In the reconstruction worktree, check out a new branch at pinned `topic`. Replay exactly the commits after pinned `base`:
 
 ```sh
-git rebase --empty=stop --onto "$main" "$base"
+git rebase --no-update-refs --empty=stop --onto "$main" "$base"
 ```
 
-A conflict or a commit that becomes empty requires investigation before continuing. Check that `main` is an ancestor of the result, the resulting topic range has no merges, and
+The explicit override protects the input branches even with `rebase.updateRefs=true`. Verify that the input refs still resolve to their recorded SHAs. Investigate any conflict or newly empty commit before continuing. Check that `main` is an ancestor of the result, the resulting topic range has no merges, and
 
 ```sh
 git range-diff "$base..$topic" "$main..$target"

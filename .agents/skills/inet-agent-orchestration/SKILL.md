@@ -28,13 +28,13 @@ Reuse a specialist for related follow-ups unless independence requires a new con
 | Exact inventory or filtering of existing artifacts, including specified scalar values | `inet-evidence-miner` |
 | Independent plan or implementation review, or formal architecture/sealing verdict | `inet-reviewer` |
 
-See [platform bindings](references/platform-bindings.md) for runner selection. Keep the evidence miner's assignment to observations and give causality or normative questions to the relevant specialist.
+Check the [active runner and installed skills](references/platform-bindings.md) before dispatch. A partial deployment can omit specialists. Keep the evidence miner's assignment to observations and give causality or normative questions to the relevant specialist.
 
 ## Control cost
 
-Use the [registered defaults](../../../MODELS.md). If Sol cannot resolve a review, diagnosis or standards question, supply missing evidence first. If a consequential uncertainty remains, consider GPT-6.3 Astra for that question alone when the runner and budget permit. Reserve `xhigh` for difficult conflicts that remain unresolved.
+Start with the registered defaults. Supply missing evidence before escalating a consequential unresolved question. Limit escalation to that question and respect the runner's capabilities and budget.
 
-Before scaling a large batch, pilot representative cases and check quality and measured usage against the remaining allowance or authorized budget. Respect billing limits. If usage is unavailable, report the gap and avoid claiming savings. Track completed items and retry only missing or failed work. Follow the task skill's specific pilot and review instructions.
+Before scaling a large batch, pilot representative cases and check quality and measured usage against the remaining allowance or authorized budget. Verify billing controls before paid work. Stop at the allowance limit unless credit use is authorized. If usage is unavailable, report the gap and avoid claiming savings. Track completed items and retry only missing or failed work. Follow the task skill's specific pilot and review instructions.
 
 ## Implementation plan handoffs
 

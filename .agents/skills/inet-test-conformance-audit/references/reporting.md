@@ -60,4 +60,4 @@ Save exactly one complete record per reviewed file. The path is derived by addin
 }
 ```
 
-Set `skill_dir` and `audit_dir` to the skill and audit directories. Run `python3 "$skill_dir/scripts/render_audit.py" "$audit_dir"` to refresh `report.md` and `verdicts.svg`. Add `--require-complete` for the final inventory check. The chart counts assertion groups. Per-verdict file counts can overlap when a file contains several verdicts.
+Set `skill_dir` and `audit_dir` to the skill and audit directories. Run `python3 "$skill_dir/scripts/render_audit.py" "$audit_dir"` to refresh `report.md` and `verdicts.svg`. For a new audit, finish with `--strict` to require every file record and every outside-scope assessment. Use `--require-complete` for a file inventory check on legacy records. The chart counts assertion groups. Per-verdict file counts can overlap when a file contains several verdicts.

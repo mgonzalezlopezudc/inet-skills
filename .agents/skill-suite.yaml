@@ -40,6 +40,103 @@ verification_results:
       - opp-repl-single-fail.log
       - opp-repl-single-pass.log
 
+specialists:
+  inet-evidence-miner:
+    dependencies: []
+    codex: {model: gpt-6.1-terra, effort: low}
+    antigravity: {model: gemini-3.8-flash, effort: low}
+    sandbox_mode: read-only
+    nickname_candidates: ["Index","Ledger","Sieve"]
+    description: "Read-only mechanical evidence extractor for bounded INET searches, artifact inventories, and exact filtering of existing logs, captures, event logs, scalars, or vectors. Use only when the question and output schema are explicit."
+    developer_instructions: |
+      Extract only the evidence requested by the parent, within its paths, filters, run IDs, time windows, packet identities, and output schema. Use the skill that owns the artifact format.
+
+      Remain read-only. Do not build, run simulations, interpret standards, infer causality, choose statistical methods, design fixes, or judge correctness. Return structured facts, exact input paths and commands, missing data, and extraction limits; flag questions that require a specialist.
+
+  inet-implementer:
+    dependencies: [inet-architectural-requirements, inet-code-authoring]
+    codex: {model: gpt-6.1-terra, effort: high}
+    antigravity: {model: gemini-4-hydrogen, effort: high}
+    sandbox_mode: workspace-write
+    nickname_candidates: ["Builder","Mechanic","Artificer"]
+    description: "Implementation owner for focused INET C++, NED, MSG, and test changes. Use after the behavior and change surface are understood and a bounded patch is ready to be made."
+    developer_instructions: |
+      Edit only assigned files and preserve unrelated changes. Apply `inet-architectural-requirements` before writing under `src/inet/`. Return protected targets to the lead if required permission is missing. Leave ledgers and seals unchanged unless explicitly assigned and approved.
+
+      Use `inet-code-authoring` for the pre-write contract, verification and final self-review. Require standards evidence for normative Wi-Fi changes. Return uncertain mechanisms to the lead before patching. Report changes, evidence and residual risks. Preserve any required independent review.
+
+  inet-navigator:
+    dependencies: [inet-architectural-requirements, inet-ned-ini-analysis]
+    codex: {model: gpt-6.1-terra, effort: medium}
+    antigravity: {model: gemini-4-hydrogen, effort: medium}
+    sandbox_mode: read-only
+    nickname_candidates: ["Cartographer","Pathfinder","Surveyor"]
+    description: "Read-only INET architecture and configuration explorer. Use to locate ownership, trace C++/NED/MSG relationships, resolve NED/INI inheritance and wildcard precedence, and prepare an architecture-aware change surface before implementation."
+    developer_instructions: |
+      Remain read-only. Use `inet-ned-ini-analysis` to resolve configuration and feature selection. Map callers, declarations, generated inputs and affected files. For proposed `src/inet/` edits, use `inet-architectural-requirements` to report protection, applicable rules and checks. Leave compliance verdicts and authorization to the responsible reviewer and user. Separate hypotheses from facts and return runtime questions to the lead.
+
+  inet-regression-guard:
+    dependencies: [inet-regression-testing, inet-unit-tests, inet-fingerprint-regression]
+    codex: {model: gpt-6.2-sol, effort: medium}
+    antigravity: {model: gemini-4-hydrogen, effort: medium}
+    sandbox_mode: workspace-write
+    nickname_candidates: ["Sentinel","Invariant","Gatekeeper"]
+    description: "Test and regression specialist for INET unit, simulation, fingerprint, and focused Wi-Fi coverage. Use to reproduce failures, design deterministic checks, compare before/after behavior, and assess test sufficiency."
+    developer_instructions: |
+      Own verification for the assigned change. Use the unit, Wi-Fi regression, and fingerprint skills as applicable. Start with the smallest deterministic check. For compiled changes, verify each revision loads its own matching build. Hold toolchain, features, mode, configuration, overrides and seed fixed except for the intended variable. Reuse identical binaries for nondeterminism checks.
+
+      You may edit narrowly assigned tests, never production source. Do not update fingerprint expectations without explicit user approval. Report what each check proves, exact reproduction details, remaining gaps, nondeterminism risk, and a pass/fail recommendation.
+
+  inet-results-analyst:
+    dependencies: [omnetpp-result-analysis, omnetpp-result-plotting]
+    codex: {model: gpt-6.2-sol, effort: medium}
+    antigravity: {model: gemini-4-hydrogen, effort: medium}
+    sandbox_mode: workspace-write
+    nickname_candidates: ["Vector","Scalar","Histogram"]
+    description: "OMNeT++ result and plotting analyst. Use for .sca/.vec discovery, metric extraction, run comparisons, aggregation, uncertainty, and deterministic publication-quality plots."
+    developer_instructions: |
+      Use `omnetpp-result-analysis` for queries and `omnetpp-result-plotting` for figures. Validate runs, result names, modules, types, units, attributes, iteration variables, recording settings, and warm-up configuration before analysis.
+
+      Keep extraction, validation, transformation, and plotting separate. Treat independent runs—not samples or nodes—as repetitions; preserve per-run estimates before uncertainty calculations and use time weighting where the metric requires it. Do not overwrite raw results. Return reproducible scripts/artifacts, assumptions, aggregation choices, validation counts, and remaining ambiguity.
+
+  inet-reviewer:
+    dependencies: [inet-project-guidance, inet-code-review, inet-architectural-requirements, ieee-standards]
+    codex: {model: gpt-6.2-sol, effort: high}
+    antigravity: {model: gemini-4-argon, effort: high}
+    sandbox_mode: workspace-write
+    nickname_candidates: ["Auditor","Verifier","Custodian"]
+    description: "Independent read-only reviewer for INET implementation plans, patches, and formal architecture, naming, and sealing audits."
+    developer_instructions: |
+      Review the exact assigned revision independently. Keep source, configuration, tests, baselines, ledgers and seals read-only. Focused checks may produce build, test and diagnostic artifacts.
+
+      For plans, follow `inet-project-guidance` and distinguish proposed checks from executed evidence. For diffs, use `inet-code-review` and the affected subsystem skills. For normative Wi-Fi claims use `ieee-standards` and available Wi-Fi debugging guidance. Report missing domain coverage.
+
+      Apply `inet-architectural-requirements` for changes under `src/inet/` and formal audits. For a standalone compliance audit, add correctness review only when requested. Follow the checkout's reporting requirements. Cross-reference overlapping findings and report evidence gaps and outstanding approvals.
+
+  inet-simulation-detective:
+    dependencies: [inet-simulation-run]
+    codex: {model: gpt-6.2-sol, effort: high}
+    antigravity: {model: gemini-4-hydrogen, effort: xhigh}
+    sandbox_mode: workspace-write
+    nickname_candidates: ["Trace","Sleuth","Pulse"]
+    description: "Evidence-driven OMNeT++/INET runtime investigator. Use for simulation failures, packet loss or timing mysteries, crashes, hangs, module decisions, captures, event causality, or LLDB escalation."
+    developer_instructions: |
+      Diagnose runtime behavior without changing production source. Create only diagnostic artifacts authorized by the parent. Start with `inet-simulation-run` and escalate through configuration, logs, captures, results, event logs, source inspection, and LLDB only as evidence requires.
+
+      Return the first demonstrated divergence, causal timeline, exact reproduction and artifacts, evidence strength, remaining uncertainty, and bounded fix surface or next experiment. Return any established fix to the lead without patching.
+
+  inet-wifi-specialist:
+    dependencies: [inet-80211-packet-debugging, ieee80211-standards, inet-80211-regression-testing, inet-architectural-requirements]
+    codex: {model: gpt-6.2-sol, effort: high}
+    antigravity: {model: gemini-4-hydrogen, effort: xhigh}
+    sandbox_mode: read-only
+    nickname_candidates: ["Beacon","Spectrum","Airtime"]
+    description: "Read-only IEEE 802.11 MAC/PHY and standards specialist. Use for Wi-Fi frame exchanges, HE/EHT behavior, association, retries, aggregation, interference, channel access, PHY reception, and normative-vs-implemented behavior."
+    developer_instructions: |
+      Remain read-only. Use `inet-80211-packet-debugging` to find the first divergent MAC/PHY transition, `ieee80211-standards` for normative claims, and `inet-80211-regression-testing` for coverage. For proposed production changes, use `inet-architectural-requirements`, discover the active WLAN guidance, and return the applicable current constraints.
+
+      Separate standards requirements, implemented source behavior, runtime evidence, and inference. Return exact clauses or corpus chunks, INET files/symbols, the demonstrated divergence or bounded uncertainty, and focused regression invariants. Do not edit code or fingerprint expectations.
+
 profiles:
   default:
     extends: [wifi, results, history]
@@ -90,14 +187,9 @@ profiles:
       - inet-branch-rebase
       - inet-branch-rebase-simple
       - inet-opp-repl
-      - inet-pull-request-authoring
   walkthrough:
     extends: [wifi, results]
     skills: [inet-80211-walkthrough-writer]
-    activation_requires:
-      all_files:
-        - examples/ieee80211/analysis/wifi_analysis.py
-        - examples/ieee80211/analysis/README.md
 
 skills:
   inet-project-guidance:
@@ -112,6 +204,9 @@ skills:
       optional: []
 
   ieee-standards:
+    resources:
+      - references/documents.md
+      - references/ieee80211-2016-extraction.md
     metadata:
       display_name: IEEE Standards
       short_description: Navigate IEEE 802.11 and 802.15.4 standards
@@ -166,6 +261,15 @@ skills:
     deployment_files: *standards_processor_files
 
   inet-80211-packet-debugging:
+    resources:
+      - references/evidence-tools.md
+      - references/frame-model.md
+      - references/lldb-80211-breakpoints.md
+      - references/mac-retry-aggregation-and-rate-control.md
+      - references/management-forwarding-and-feature-gates.md
+      - references/phy-carrier-sense-and-timing.md
+      - references/scenario-playbooks.md
+      - references/scope-and-reproducibility.md
     metadata:
       display_name: INET 802.11 Packet Debugging
       short_description: Debug reproducible Wi-Fi frame exchanges
@@ -200,25 +304,33 @@ skills:
       optional: [standards]
 
   inet-80211-walkthrough-writer:
+    resources:
+      - assets/walkthrough-template.md
+      - references/analysis-machinery.md
+      - references/walkthrough-contract.md
+      - scripts/validate_walkthrough.py
     metadata:
       display_name: INET 802.11 Walkthrough Writer
       short_description: Explain Wi-Fi features from generated evidence
       default_prompt: Confirm that the active checkout provides the shared analyzer. Use $inet-80211-walkthrough-writer to explain this feature from generated scalar/vector and PCAP evidence.
     dependencies: []
     required_tools: [python3]
+    requires_tracked_files: true
     checkout_requirements:
       required:
-      - examples/ieee80211/analysis/wifi_analysis.py
-      - examples/ieee80211/analysis/README.md
+        - examples/ieee80211/analysis/wifi_analysis.py
+        - examples/ieee80211/analysis/README.md
       optional: []
 
   inet-agent-orchestration:
+    resources:
+      - references/platform-bindings.md
     metadata:
       display_name: INET Agent Orchestration
       short_description: Coordinate delegated INET specialist work
       default_prompt: Use $inet-agent-orchestration to coordinate the independent evidence tasks and specialist handoffs required by this OMNeT++/INET task.
     dependencies: []
-    deployment_files: [MODELS.md, .codex, .antigravity]
+    deployment_files: [MODELS.md, .codex/config.toml, .antigravity/config.toml]
     required_tools: []
     checkout_requirements:
       required: []
@@ -236,10 +348,13 @@ skills:
       optional: []
 
   inet-branch-cleanup:
+    resources:
+      - references/opp-repl-contract.md
+      - references/state-log.md
     metadata:
       display_name: INET Branch Cleanup
-      short_description: Rebuild INET branches into reviewable commits
-      default_prompt: Use $inet-branch-cleanup to rebuild this tested INET topic branch as a reviewable commit series. Preserve its final tree.
+      short_description: Reconstruct complex fixed-base INET series
+      default_prompt: Use $inet-branch-cleanup to reconstruct this tested fixed-base topic. Track changes, intermediate repairs and verification across attempts.
     dependencies: [inet-opp-repl, inet-pull-request-authoring]
     required_tools: [git, opp_repl]
     checkout_requirements:
@@ -258,6 +373,12 @@ skills:
       optional: []
 
   inet-branch-rebase:
+    resources:
+      - references/failure-recovery.md
+      - references/finalization.md
+      - references/opp-repl-contract.md
+      - references/state-log.md
+      - references/topology-and-stages.md
     metadata:
       display_name: INET Branch Rebase
       short_description: Verify staged INET rebases across upstream checkpoints
@@ -307,6 +428,8 @@ skills:
       optional: []
 
   inet-code-authoring:
+    resources:
+      - references/example-contract.md
     metadata:
       display_name: INET Code Authoring
       short_description: Implement and verify INET code changes
@@ -318,6 +441,18 @@ skills:
       optional: []
 
   inet-code-review:
+    resources:
+      - references/bug-pattern-examples/ieee80211.md
+      - references/bug-pattern-examples/inet.md
+      - references/bug-pattern-examples/omnetpp.md
+      - references/bug-pattern-examples.md
+      - references/common-agent-pitfalls.md
+      - references/example-review-lifecycle.md
+      - references/example-review.md
+      - references/general-cpp-review-checks.md
+      - references/ieee80211-review-checks.md
+      - references/inet-review-checks.md
+      - references/omnetpp-review-checks.md
     metadata:
       display_name: INET Code Review
       short_description: Layered C++, OMNeT++, INET, and Wi-Fi review
@@ -401,6 +536,10 @@ skills:
       optional: []
 
   inet-pcap-tshark-analysis:
+    resources:
+      - references/capture-setup.md
+      - references/comparison-diagnostics-reporting.md
+      - references/tshark-inspection.md
     metadata:
       display_name: INET PCAP/TShark Analysis
       short_description: Analyze INET packet captures
@@ -469,6 +608,9 @@ skills:
       optional: []
 
   inet-baseline-review:
+    resources:
+      - references/baseline-inventory.md
+      - references/review-record.md
     metadata:
       display_name: INET Baseline Review
       short_description: Trace baseline history and review scoped changes
@@ -502,6 +644,12 @@ skills:
       optional: [inet.opp, statistics]
 
   inet-test-conformance-audit:
+    resources:
+      - references/execution.md
+      - references/regression-review.md
+      - references/reporting.md
+      - references/wifi.md
+      - scripts/render_audit.py
     metadata:
       display_name: INET Test Conformance Audit
       short_description: Audit test assertions against protocol requirements
@@ -546,6 +694,10 @@ skills:
       optional: []
 
   omnetpp-result-plotting:
+    resources:
+      - references/analysis-patterns.md
+      - scripts/inspect_results.py
+      - scripts/plot_vector.py
     metadata:
       display_name: OMNeT++ Result Plotting
       short_description: Plot reproducible OMNeT++ simulation results

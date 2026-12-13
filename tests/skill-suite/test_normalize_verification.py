@@ -60,6 +60,14 @@ class VerificationNormalizerTest(unittest.TestCase):
         self.assertIsNone(result["cases_executed"])
         self.assertEqual("build", result["first_causal_failure"]["kind"])
 
+    def test_native_counts_are_not_failure_diagnostics(self) -> None:
+        summary = "PASS: 0 FAIL: 1 ERROR: 0 EXPECTEDFAIL: 0 SKIPPED: 0\nAggregate result: FAIL\n"
+        result = self.normalize_text(summary, "unit", 1)
+        self.assertEqual("FAIL", result["status"])
+        self.assertIsNone(result["first_causal_failure"])
+        result = self.normalize_text("Assertion failed\n" + summary, "module", 1)
+        self.assertEqual("assertion", result["first_causal_failure"]["kind"])
+
     def test_native_omnetpp_summary(self) -> None:
         cases = (
             ("PASS", 0, (2, 0, 0, 0, 0), "PASS", 2),
@@ -153,6 +161,81 @@ class VerificationNormalizerTest(unittest.TestCase):
         self.assertEqual(("PASS", 3), (passed["status"], passed["cases_executed"]))
         self.assertEqual(("ERROR", 1), (errored["status"], errored["cases_executed"]))
 
+    def test_opp_repl_single_console_summary(self) -> None:
+        for summary, code, status, changed in (
+            ("Tested test (1 sequential): PASS", 0, "PASS", False),
+            ("Tested test (1 sequential): FAIL (unexpected)\n   FAIL (unexpected)", 1, "FAIL", None),
+            ("Tested test (1 concurrent): FAIL (expected)", 0, "PASS", None),
+            ("Updated task (1 sequential): UPDATE (unexpected)", 1, "ERROR", True),
+            ("Updated task (1 concurrent): KEEP", 0, "PASS", False),
+        ):
+            with self.subTest(summary=summary):
+                result = self.normalize_text("Earlier tasks: 2 PASS\n◉ " + summary, "opp_repl", code)
+                self.assertEqual((status, 1), (result["status"], result["cases_executed"]))
+                self.assertIs(changed, result["changed_result"]["observed"])
+
+    def test_outer_summary_counts_groups_even_when_failure_details_follow(self):
+        for mode in ("concurrent", "sequential"):
+            with self.subTest(mode=mode):
+                prefix = f"◉ Tested fingerprint test (2 {mode}): "
+                passed = prefix + "2 PASS\n"
+                failed = (prefix + "2 TOTAL, 1 PASS, 1 FAIL (unexpected)\n"
+                          "  Tested ingredient (3 sequential): 3 TOTAL, 2 PASS, 1 FAIL (unexpected)\n"
+                          "     FAIL (unexpected)\n")
+                for log, code, status in ((passed, 0, "PASS"), (failed, 1, "FAIL")):
+                    result = self.normalize_text(log, "fingerprint", code)
+                    self.assertEqual((status, 2), (result["status"], result["cases_executed"]))
+                empty = passed + f"◉ Tested fingerprint test (0 {mode}): 0 TOTAL\n"
+                result = self.normalize_text(empty, "fingerprint", 0)
+                self.assertEqual(("NOT_RUN", 0), (result["status"], result["cases_executed"]))
+
+    def test_native_simulation_comparison_summaries(self):
+        for summary, status, count, changed in (
+            ("(1 sequential): IDENTICAL", "PASS", 1, False),
+            ("(1 sequential): DIFFERENT (unexpected)\n   DIFFERENT (unexpected)", "INCONCLUSIVE", 1, True),
+            ("(2 concurrent): 2 TOTAL, 1 IDENTICAL, 1 DIVERGENT (unexpected)", "INCONCLUSIVE", 2, True),
+            ("(3 sequential): 3 TOTAL, 1 IDENTICAL, 1 DIFFERENT (unexpected), 1 SKIP (unexpected)",
+             "FAIL", 2, True),
+            ("(3 sequential): 3 TOTAL, 1 IDENTICAL, 1 DIFFERENT (unexpected), 1 SKIP (expected)",
+             "INCONCLUSIVE", 2, True),
+            ("(2 concurrent): 2 TOTAL, 1 DIFFERENT, 1 ERROR", "ERROR", 2, True),
+            ("(2 concurrent): 2 IDENTICAL in 0:00:02", "PASS", 2, False),
+        ):
+            with self.subTest(summary=summary):
+                result = self.normalize_text("simulation comparison " + summary, "opp_repl", 0)
+                self.assertEqual((status, count), (result["status"], result["cases_executed"]))
+                self.assertIs(changed, result["changed_result"]["observed"])
+
+    def test_change_detection_requires_comparison_evidence(self):
+        for message in ("Running different configurations", "DIFFERENT settings", "divergent inputs",
+                        "Selection: 2 different configurations", "Result: DIFFERENT settings"):
+            log = message + "\nTested test (1 sequential): PASS"
+            result = self.normalize_text(log, "opp_repl", 0)
+            self.assertEqual("PASS", result["status"])
+            self.assertFalse(result["changed_result"]["observed"])
+        for message in ("Comparison: DIVERGENT", "Result: DIFFERENT", "FAIL (1 different)",
+                        "Statistical comparison result: DIFFERENT, summary: 3 IDENTICAL, 1 DIFFERENT",
+                        "FAIL (20 compared, 1 only_current)", "Fingerprint mismatch! calculated: x"):
+            self.assertTrue(self.normalize_text(message, "opp_repl", 1)["changed_result"]["observed"])
+
+    def test_run_number_is_not_a_case_count(self):
+        for count, summary in ((1, "FAIL (unexpected)"), (2, "2 TOTAL, 1 PASS, 1 FAIL (unexpected)")):
+            with self.subTest(count=count):
+                log = (f"◉ Tested test ({count} sequential): {summary}\n"
+                       "  examples/test -r 7 FAIL (unexpected)\n")
+                result = self.normalize_text(log, "opp_repl", 1)
+                self.assertEqual(("FAIL", count), (result["status"], result["cases_executed"]))
+
+    def test_expected_outcomes_do_not_mask_causal_failure(self):
+        log = ("case expected-error: ERROR (expected)\n"
+               "case known: FAIL (expected) (Fingerprint mismatch)\n"
+               "case wrong: FAIL (unexpected)\n"
+               "Ran 3 tests\nTest results differ from expected results\n")
+        failure = self.normalize_text(log, "fingerprint", 1)["first_causal_failure"]
+        self.assertEqual(("mismatch", 3), (failure["kind"], failure["source_line"]))
+        mixed = "Tested cases: 2 TOTAL, 1 ERROR (expected), 1 FAIL (unexpected)"
+        self.assertEqual("mismatch", self.normalize_text(mixed, "opp_repl", 1)["first_causal_failure"]["kind"])
+
     def test_opp_repl_single_result_repr(self) -> None:
         passed = self.normalize("opp-repl-single-pass.log", "opp_repl", 0)
         failed = self.normalize("opp-repl-single-fail.log", "opp_repl", 1)
@@ -180,6 +263,39 @@ class VerificationNormalizerTest(unittest.TestCase):
         unexpected = self.normalize("fingerprint-unexpected-pass.log", "fingerprint", 1)
         self.assertEqual(("PASS", 3), (expected["status"], expected["cases_executed"]))
         self.assertEqual(("FAIL", 1), (unexpected["status"], unexpected["cases_executed"]))
+
+    def test_totals_exclude_unexecuted_cases(self):
+        for summary, status, executed in (
+            ("2 TOTAL, 1 PASS, 1 SKIP (expected)", "PASS", 1),
+            ("2 TOTAL, 1 SKIP (expected), 1 CANCEL (expected)", "NOT_RUN", 0),
+            ("Test result: SKIP (expected)", "NOT_RUN", 0),
+        ):
+            result = self.normalize_text("Tested simulations: " + summary, "opp_repl", 0)
+            self.assertEqual((status, executed), (result["status"], result["cases_executed"]))
+
+    def test_update_outcomes_and_execution_errors_are_independent(self):
+        for summary, code, status, observed in (
+            ("Fingerprint update summary: 2 KEEP", 0, "PASS", False),
+            ("Fingerprint update result: KEEP", 0, "PASS", False),
+            ("Fingerprint update summary: 2 TOTAL, 1 UPDATE, 1 ERROR", 1, "ERROR", True),
+            ("Fingerprint update summary: 1 INSERT", 1, "ERROR", True),
+            ("Fingerprint update summary: 1 UPDATE\nTest results equals to expected results", 0, "INCONCLUSIVE", True),
+        ):
+            with self.subTest(summary=summary):
+                result = self.normalize_text(summary, "fingerprint", code)
+                self.assertEqual(status, result["status"])
+                self.assertIs(observed, result["changed_result"]["observed"])
+                if "1 ERROR" in summary:
+                    self.assertEqual("runner", result["first_causal_failure"]["kind"])
+
+    def test_explicit_unknown_disables_observation_inference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "report.json"
+            args = ["--runner", "fingerprint", "--input", str(FIXTURES / "opp-repl-single-pass.log"),
+                    "--command", "test", "--working-directory", directory, "--output", str(path)]
+            for flags, value in [([], False), (["--changed-result-observed", "unknown"], None)]:
+                self.assertEqual(0, NORMALIZER.main(args + flags))
+                self.assertIs(value, json.loads(path.read_text())["changed_result"]["observed"])
 
     def test_cli_default_schema_path(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

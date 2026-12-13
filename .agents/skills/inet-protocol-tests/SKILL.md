@@ -13,7 +13,7 @@ The current `inet.opp` selects direct children of `tests/protocol/` as suite roo
 
 ## Prepare the environment and library
 
-Run from the INET root with `--load ./inet.opp -p inet`. If it has no `inet.opp`, use `--load @opp -p inet` with `INET_ROOT` pointing at it. [Check the active runner](../../references/command-execution.md#check-the-active-opp_repl-runner) before selecting cases. With `--no-build`, it still builds test executables and support libraries and needs a current INET library in the selected mode.
+[Check the runner, recipe and library](../../references/command-execution.md#check-the-active-opp_repl-runner) before selecting cases.
 
 ## Select and run tests
 

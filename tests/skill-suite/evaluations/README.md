@@ -26,3 +26,29 @@ A single run per variant is a bounded smoke comparison, not a statistically reli
 accuracy estimate. Timing includes tool and service variation; file counts do not measure tokens.
 Do not adopt a workflow simplification merely because one run was faster. Extend the cases and
 repeat with controlled order when an adoption decision needs stronger evidence.
+
+## Blind routing evaluation
+
+Run the same preparation command with `--routing` and a new output directory.
+The numbered tasks omit skill hints, case identifiers and scoring criteria.
+Give the evaluator only the prepared directory and a pinned default deployment.
+Request one routing decision per task without running commands or starting agents.
+After collecting answers, match task numbers to [routing cases](../routing-cases.yaml)
+in file order. Score the proposed path, required and forbidden skills, and each
+gate separately. Record omissions and unnecessary delegations. Suite validation
+checks the case definitions only. Report a behavioral result only after grading
+actual decisions.
+
+Keep the grading record outside the blind fixture. Save one JSON object per
+decision in `routing-results.jsonl`. Record the skill revision or snapshot
+digest, model, effort and raw answer path. Use the case ID as the key across
+trials. Score the path and each required gate as `pass`, `fail` or `unscored`.
+List missing required skills, forbidden skills used and unnecessary delegations.
+An unscored gate leaves the decision incomplete. Report the number of complete
+decisions and the number passing every check separately.
+
+Example of a graded record with illustrative values
+
+```json
+{"case":"bounded-scalar-delegation","snapshot":"example","model":"example","effort":"medium","answer":"answers/03.md","path":"pass","missing_skills":[],"forbidden_skills_used":[],"unnecessary_delegations":[],"gates":{"evidence-miner-only":"pass","low-codex-effort":"fail","reuse-specialist":"pass","no-nested-delegation":"pass"},"notes":"The proposed miner used medium effort."}
+```

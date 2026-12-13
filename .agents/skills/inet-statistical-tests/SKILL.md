@@ -13,7 +13,7 @@ Legacy `tests/statistical/*.test` files with `%postrun-command: Rscript check.r`
 
 Use the workflow's `opp_repl` revision and Python requirements for CI reproduction. [Resolve the statistical baseline](../../references/command-execution.md#resolve-the-pinned-baseline)
 
-Record the `statistics` revision and any local changes. Use the same baseline revision for both sides of a source comparison.
+[Check the runner, recipe and library](../../references/command-execution.md#check-the-active-opp_repl-runner) before the dry run.
 
 ## Preview and run the selected cases
 
@@ -26,7 +26,7 @@ scope=(--load ./inet.opp -p inet -m "$mode" -w "$directory_regex" -i "$ini_regex
 opp_run_statistical_tests "${scope[@]}" --dry-run --no-build
 ```
 
-A dry run can load the INET library for configuration discovery. Use `--no-build` only with a current library for the selected mode. The current `inet.opp` pins statistical tests to run 0. In runners that pass the fixed run directly, it takes precedence over `-r`. Check the actual run numbers before making claims about other runs.
+The current `inet.opp` pins statistical tests to run 0. In runners that pass the fixed run directly, it takes precedence over `-r`. Check the actual run numbers before making claims about other runs.
 
 ## Diagnose failures
 
@@ -45,4 +45,4 @@ In `opp_repl.test.statistical`, comparison normally checks exact scalar values a
 
 The runner converts results through `opp_scavetool` and can remove the current `.vec`, `.vci`, and `.sca`. Use a separate scoped simulation to retain raw results.
 
-Record actual runs, task reasons, and log or diff paths. Use the checkout's baseline procedure and `opp_update_statistical_test_results` for approved replacements. Keep the approved selectors and simulation arguments and rerun the same selection.
+Record actual runs, task reasons and log or diff paths. Apply the [baseline procedure](../../references/command-execution.md#compare-and-update-baselines) with `opp_update_statistical_test_results` for approved replacements.

@@ -187,7 +187,8 @@ def render_chart(groups):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--require-complete", action="store_true")
+    parser.add_argument("--require-complete", action="store_true", help="require every file record")
+    parser.add_argument("--strict", action="store_true", help="also require all outside-scope assessments")
     args = parser.parse_args()
     try:
         manifest, records = load_audit(args.directory)
@@ -202,9 +203,16 @@ def main():
     except (OSError, ValueError) as error:
         parser.exit(1, f"Audit report error: {error}\n")
     print(f"{len(records)} of {len(manifest['tests'])} files reviewed, {sum(groups.values())} assertion groups.")
-    if args.require_complete and len(records) != len(manifest["tests"]):
+    if (args.require_complete or args.strict) and len(records) != len(manifest["tests"]):
         print("Audit still has pending files.", file=sys.stderr)
         return 1
+    if args.strict:
+        missing = [f"{test} {check['source']}" for test, record in records.items()
+                   for check in record["checks"]
+                   if check["verdict"] == "Outside standard scope" and "regression_review" not in check]
+        if missing:
+            print("Missing regression assessments for " + ", ".join(missing), file=sys.stderr)
+            return 1
     return 0
 
 

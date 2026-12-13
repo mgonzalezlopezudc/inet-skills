@@ -11,7 +11,9 @@ Use [project-guidance-discovery.md](../../references/project-guidance-discovery.
 
 Before editing, establish the invariant, its owner, the effective production entry point and configuration, affected consumers and artifacts, and the direct verification. Reuse an existing plan or assignment when it supplies these facts for the current tree. A bounded fix can use a short explanation. Expand it for interactions among owners, event boundaries, or changed contracts. Include applicable refusal, timeout, cancellation, retry, and stop/start paths, as well as identity, units, and wrap semantics. Verify any existing test selector. For a proposed test, specify the trigger, production path, and expected result until the test exists.
 
-Use the relevant [C++](../inet-code-review/references/general-cpp-review-checks.md), [OMNeT++](../inet-code-review/references/omnetpp-review-checks.md), [INET](../inet-code-review/references/inet-review-checks.md), and [Wi-Fi](../inet-code-review/references/ieee80211-review-checks.md) references for the changed contracts. The `RP-*` prompts help trace concrete paths. Use `ieee-standards` for normative Wi-Fi behavior. For a wide behavior-preserving edit, use [mechanical migrations](references/mechanical-migrations.md). See the [queue-drain example](references/example-contract.md) for identifying an uncovered caller.
+Use the relevant [C++](../inet-code-review/references/general-cpp-review-checks.md), [OMNeT++](../inet-code-review/references/omnetpp-review-checks.md), [INET](../inet-code-review/references/inet-review-checks.md), and [Wi-Fi](../inet-code-review/references/ieee80211-review-checks.md) probes. Use `ieee-standards` for normative Wi-Fi behavior. See the [queue-drain example](references/example-contract.md) for identifying an uncovered caller.
+
+For mechanical migrations, check the invariant at the affected boundary. Compare effective NED/INI selections for configuration-key migrations, registered names for renames, and generated outputs and consumers for MSG or generator changes. Treat changes to caller contracts, wire encoding or effective configuration as semantic changes.
 
 ## Implement and verify
 

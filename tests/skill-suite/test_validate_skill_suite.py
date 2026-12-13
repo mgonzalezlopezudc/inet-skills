@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -45,6 +46,72 @@ class SkillSuiteValidatorTest(unittest.TestCase):
     def test_repository_suite_is_valid(self) -> None:
         self.assertEqual(0, VALIDATOR.main(["--root", str(ROOT), "--check"]))
 
+    def test_fixture_contracts_reject_conflicts_and_malformed_lists(self):
+        manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for kind in ("activation", "workflow", "routing"):
+                relative = Path(f"tests/skill-suite/{kind}-cases.yaml")
+                cases = VALIDATOR.load_yaml(ROOT / relative)
+                case = cases["cases"][0]
+                case["forbidden_skills"] = case["expected_skills"]
+                if kind != "activation":
+                    case["required_gates"] = "invalid"
+                if kind == "routing":
+                    case["forbidden_paths"] = [case["expected_path"]]
+                    cases["cases"][1]["expected_skills"] = [{}]
+                (root / relative).parent.mkdir(parents=True, exist_ok=True)
+                (root / relative).write_text(json.dumps(cases))
+            validation = VALIDATOR.Validation()
+            VALIDATOR.validate_fixtures(root, manifest, validation)
+            for kind in ("activation", "workflow", "routing"):
+                errors = [e for e in validation.errors if e.startswith(kind + " case ")]
+                self.assertTrue(any("both requires and forbids" in e for e in errors), errors)
+                if kind != "activation":
+                    self.assertTrue(any("required_gates" in e for e in errors), errors)
+            for field in ("forbidden_paths", "expected_skills"):
+                self.assertTrue(any(field in e for e in validation.errors), validation.errors)
+
+    def test_platform_configurations_require_valid_agent_limits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for platform in VALIDATOR.PLATFORMS:
+                path = root / f".{platform}/config.toml"
+                path.parent.mkdir()
+                for content, diagnostic in (
+                    ("[agents", "invalid platform configuration"),
+                    ("[other]", "[agents]"),
+                    ("[agents]\nmax_threads = false\nmax_depth = 1\njob_max_runtime_seconds = 30", "max_threads"),
+                    ("[agents]\nmax_threads = 6\nmax_depth = 0\njob_max_runtime_seconds = 30", "max_depth"),
+                    ("[agents]\nmax_threads = 6\nmax_depth = 1", "job_max_runtime_seconds"),
+                ):
+                    with self.subTest(platform=platform, content=content):
+                        path.write_text(content)
+                        validation = VALIDATOR.Validation()
+                        VALIDATOR.validate_agent_limits(path, validation)
+                        self.assertTrue(any(diagnostic in e for e in validation.errors), validation.errors)
+
+    def test_specialist_generation_and_catalog_drift(self):
+        manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for platform in VALIDATOR.PLATFORMS:
+                config = Path(f".{platform}/config.toml")
+                (root / config.parent).mkdir()
+                shutil.copy2(ROOT / config, root / config)
+            validation = VALIDATOR.Validation()
+            VALIDATOR.validate_specialists(root, manifest, validation, write_metadata=True)
+            self.assertEqual([], validation.errors)
+            catalog = root / "MODELS.md"
+            for name, spec in manifest["specialists"].items():
+                for platform in VALIDATOR.PLATFORMS:
+                    binding = spec[platform]
+                    self.assertIn(f"{binding['model']} / {binding['effort']}", catalog.read_text())
+                    self.assertTrue((root / f".{platform}/agents/{name}.toml").is_file())
+            catalog.write_text("stale")
+            VALIDATOR.validate_specialists(root, manifest, validation)
+            self.assertTrue(any("MODELS.md" in e for e in validation.errors))
+
     def test_generated_metadata_renderer_is_stable(self) -> None:
         rendered = VALIDATOR.render_metadata(
             {
@@ -70,6 +137,41 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             validation = VALIDATOR.Validation()
             VALIDATOR.validate_deployment_artifacts(root, validation)
             self.assertTrue(validation.errors)
+
+    def test_package_rejects_stray_resources_and_unusable_commands(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "source"
+            for name in (".agents", ".codex", ".antigravity", "bin", "python"):
+                shutil.copytree(ROOT / name, root / name)
+            shutil.copy2(ROOT / "MODELS.md", root)
+            output = Path(directory) / "deployment"
+            scratch = root / ".agents/skills/inet-unit-tests/scratch.log"
+            scratch.write_text("local notes")
+            _, errors = PACKAGER.package_profile(
+                root=root, profile_name="default", output=output, project_root=None)
+            self.assertTrue(any("undeclared skill file" in e and "scratch.log" in e for e in errors), errors)
+            self.assertFalse(output.exists())
+            scratch.unlink()
+            (root / "bin/inet_process_standards").chmod(0o644)
+            _, errors = PACKAGER.package_profile(
+                root=root, profile_name="default", output=output, project_root=None)
+            self.assertTrue(any("not executable" in e for e in errors), errors)
+            self.assertFalse(output.exists())
+
+    def test_checkout_tools_must_be_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tool = root / "bin/fixture-suite-command"
+            tool.parent.mkdir()
+            tool.touch(mode=0o644)
+            manifest = self.capability_manifest()
+            manifest["skills"]["demo"]["required_tools"] = [tool.name]
+            for mode, available in ((0o644, False), (0o755, True)):
+                tool.chmod(mode)
+                validation = VALIDATOR.Validation()
+                VALIDATOR.validate_capabilities(root, None, manifest, validation,
+                                                check_tools=True, strict_capabilities=True)
+                self.assertEqual(available, not validation.errors)
 
     def test_results_profile_packages_only_declared_skills(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -99,6 +201,103 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             )
             self.assertTrue((output / ".agents" / "schemas" / "verification-result-v1.schema.json").is_file())
 
+    def test_profiles_only_register_supported_specialists(self) -> None:
+        manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
+        for profile in ("core", "wifi", "history", "results", "default", "walkthrough"):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                subprocess.run(["git", "init", "-q", str(root)], check=True)
+                spec = manifest["skills"]["inet-80211-walkthrough-writer"]
+                for relative in spec["checkout_requirements"]["required"]:
+                    path = root / relative
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+                    subprocess.run(["git", "add", "-f", "--", relative], cwd=root, check=True)
+                output = root / "deployment"
+                skills, errors = PACKAGER.package_profile(
+                    root=ROOT, profile_name=profile, output=output, project_root=root
+                )
+                self.assertEqual([], errors)
+                if profile == "walkthrough":
+                    scripts = output / ".agents/skills/inet-80211-walkthrough-writer/scripts"
+                    self.assertTrue((scripts / "validate_walkthrough.py").is_file())
+                    self.assertFalse((scripts / "test_validate_walkthrough.py").exists())
+                if profile == "history":
+                    self.assertIn("inet-pull-request-authoring", skills)
+                for platform in (".codex", ".antigravity"):
+                    roles = {p.stem for p in (output / platform / "agents").glob("*.toml")}
+                    self.assertEqual("inet-wifi-specialist" in roles, profile in {"wifi", "default", "walkthrough"})
+                    self.assertEqual("inet-results-analyst" in roles, profile in {"default", "walkthrough"})
+                    self.assertEqual("inet-reviewer" in roles, profile != "results")
+                    for role in roles:
+                        self.assertTrue(set(manifest["specialists"][role]["dependencies"]) <= set(skills))
+                    if roles:
+                        self.assertNotIn("trust_level", (output / platform / "config.toml").read_text())
+
+    def test_deployment_rejects_missing_role_dependency(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "deployment"
+            _, errors = PACKAGER.package_profile(
+                root=ROOT, profile_name="wifi", output=output, project_root=None
+            )
+            self.assertEqual([], errors)
+            shutil.rmtree(output / ".agents/skills/inet-80211-packet-debugging")
+            validation = VALIDATOR.Validation()
+            manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
+            VALIDATOR.validate_deployment_artifacts(output, validation, manifest, root=ROOT)
+            self.assertTrue(any("inet-80211-packet-debugging/SKILL.md" in error for error in validation.errors))
+
+    def test_inventory_detects_missing_modified_and_extra_files(self):
+        manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "deployment"
+            _, errors = PACKAGER.package_profile(root=ROOT, profile_name="core", output=output, project_root=None)
+            self.assertEqual([], errors)
+            missing = [".agents/scripts/normalize_verification.py", ".agents/schemas/verification-result-v1.schema.json",
+                       ".agents/skills/inet-unit-tests/agents/openai.yaml", "bin/inet_process_standards"]
+            for name in missing:
+                (output / name).unlink()
+            (output / ".codex/agents/extra.toml").touch()
+            (output / "MODELS.md").write_text("stale")
+            script = output / ".agents/skills/inet-test-conformance-audit/scripts/render_audit.py"
+            script.chmod(script.stat().st_mode ^ 0o100)
+            validation = VALIDATOR.Validation()
+            VALIDATOR.validate_deployment_artifacts(output, validation, manifest, root=ROOT)
+            for name in [*missing, "extra.toml", "MODELS.md", "render_audit.py"]:
+                self.assertTrue(any(name in error for error in validation.errors), name)
+
+    def test_walkthrough_rejects_directories_and_untracked_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            base = root / "examples/ieee80211/analysis"
+            (base / "wifi_analysis.py").mkdir(parents=True)
+            (base / "README.md").touch()
+            _, errors = PACKAGER.package_profile(root=ROOT, profile_name="walkthrough",
+                                                 output=root / "deployment", project_root=root)
+            self.assertTrue(any("missing required file" in e and "wifi_analysis.py" in e for e in errors))
+            self.assertTrue(any("not tracked" in e and "README.md" in e for e in errors))
+
+    def test_selected_capabilities_exclude_other_profiles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = self.project_from_fixture(Path(directory), "reorganized")
+            manifest = self.capability_manifest()
+            manifest["skills"]["unused"] = {
+                "checkout_requirements": {"required": ["absent"]}, "required_tools": ["absent-tool"]
+            }
+            validation = VALIDATOR.Validation()
+            VALIDATOR.validate_capabilities(ROOT, project, manifest, validation, check_tools=True,
+                                            strict_capabilities=True, selected={"demo"})
+            self.assertEqual([], validation.errors)
+            self.assertEqual([], validation.warnings)
+
+    def test_specialist_requires_named_skills(self) -> None:
+        manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
+        manifest["specialists"]["inet-results-analyst"]["dependencies"].remove("omnetpp-result-analysis")
+        validation = VALIDATOR.Validation()
+        VALIDATOR.validate_specialists(ROOT, manifest, validation)
+        self.assertTrue(any("omits required skill omnetpp-result-analysis" in e for e in validation.errors))
+
     def test_default_profile_excludes_unavailable_walkthrough(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "deployment"
@@ -106,7 +305,7 @@ class SkillSuiteValidatorTest(unittest.TestCase):
                 root=ROOT,
                 profile_name="default",
                 output=output,
-                project_root=ROOT.parent / "inet-pr-doc-project",
+                project_root=None,
             )
             self.assertEqual([], errors)
             self.assertNotIn("inet-80211-walkthrough-writer", skills)
@@ -136,7 +335,7 @@ class SkillSuiteValidatorTest(unittest.TestCase):
                 root=ROOT,
                 profile_name="walkthrough",
                 output=output,
-                project_root=ROOT.parent / "inet-pr-doc-project",
+                project_root=self.project_from_fixture(Path(directory), "reorganized"),
             )
             self.assertEqual([], skills)
             self.assertTrue(any("wifi_analysis.py" in error for error in errors))

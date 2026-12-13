@@ -28,19 +28,17 @@ SESSION_ID = re.compile(r"^\d{8}T\d{6}Z$")
 SCRIPT_SESSIONS_BEGIN = "<!-- BEGIN SCRIPT RESULTS SESSIONS -->"
 SCRIPT_SESSIONS_END = "<!-- END SCRIPT RESULTS SESSIONS -->"
 
-PLACEHOLDER_PATTERNS = (
-    re.compile(r"\bTODO\b", re.IGNORECASE),
-    re.compile(r"<(?:IEEE|One |explain|identify|relate|reproduce|Describe|Name |"
-               r"Include|Treat|failed|normative|signals|legacy|requirements|owner|"
-               r"feature|representative|outcome|result|field|runs?|scope|"
-               r"control|treatment|disabled|enabled|matched|counterfactual|"
-               r"specific|artifact|observable|module|focused|example|"
-               r"Configuration|configuration|session|file|narrow|metric|"
-               r"node|format|precision|display|count|types|number|seconds|"
-               r"source|destination|frame|PPDU|protocol|claim|effective|"
-               r"configs|query|window|hash|relative)[^>]*>",
-               re.IGNORECASE),
-)
+TEMPLATE = Path(__file__).resolve().parents[1] / "assets/walkthrough-template.md"
+
+
+def unresolved_placeholders(text: str) -> list[str]:
+    template = TEMPLATE.read_text(encoding="utf-8")
+    tokens = set(re.findall(r"<[^!<>][^<>]*>", template))
+    normalized = " ".join(text.split()).casefold()
+    missing = [token for token in sorted(tokens) if " ".join(token.split()).casefold() in normalized]
+    if re.search(r"\bTODO\b", text, re.IGNORECASE):
+        missing.append("TODO")
+    return missing
 
 
 def parse_args() -> argparse.Namespace:
@@ -75,13 +73,20 @@ def normalize_heading(line: str) -> str | None:
 
 def validate_heading_ownership(text: str) -> list[str]:
     errors: list[str] = []
-    generated = False
+    generated = None
     for line_number, line in enumerate(text.splitlines(), start=1):
-        if re.match(r"<!--\s*BEGIN GENERATED:", line, re.IGNORECASE):
-            generated = True
-            continue
-        if re.match(r"<!--\s*END GENERATED:", line, re.IGNORECASE):
-            generated = False
+        if re.search(r"<!--\s*(?:BEGIN|END) GENERATED:", line, re.IGNORECASE):
+            marker = re.fullmatch(r"<!--\s*(BEGIN|END) GENERATED:\s*([^<>]+?)\s*-->", line.strip(), re.I)
+            if not marker or not marker[2].strip():
+                errors.append(f"line {line_number}: invalid generated marker")
+            elif marker[1].upper() == "BEGIN":
+                if generated is not None:
+                    errors.append(f"line {line_number}: nested generated block")
+                generated = marker[2]
+            elif generated != marker[2]:
+                errors.append(f"line {line_number}: unmatched generated end {marker[2]}")
+            else:
+                generated = None
             continue
         match = re.match(r"^(#{2,6})\s+(.+?)\s*$", line)
         if match is None:
@@ -100,6 +105,8 @@ def validate_heading_ownership(text: str) -> list[str]:
                 f"is {'inside' if generated else 'outside'} a generated block; "
                 f"expected [{expected}]"
             )
+    if generated is not None:
+        errors.append(f"unclosed generated block: {generated}")
     return errors
 
 
@@ -108,10 +115,7 @@ def _valid_session_value(value: str, *, allow_not_recorded: bool) -> bool:
     allowed = {"NOT RUN"}
     if allow_not_recorded:
         allowed.add("NOT RECORDED")
-    return bool(values) and all(
-        item in allowed or SESSION_ID.fullmatch(item)
-        for item in values
-    )
+    return value.strip() in allowed or all(SESSION_ID.fullmatch(item) for item in values)
 
 
 def validate_session_ledger(text: str) -> list[str]:
@@ -127,36 +131,27 @@ def validate_session_ledger(text: str) -> list[str]:
         )
         return errors
     begin = top.index(SCRIPT_SESSIONS_BEGIN)
-    end = top.index(SCRIPT_SESSIONS_END, begin)
+    end = top.index(SCRIPT_SESSIONS_END)
+    if end < begin:
+        return ["script results-session ledger ends before it begins"]
     block = top[begin:end]
     for family in ("Scalar/vector", "PCAP"):
-        match = re.search(
-            rf"^- {re.escape(family)}:\s+`([^`]+)`\s*$",
-            block,
-            re.MULTILINE,
-        )
-        if match is None:
-            errors.append(
-                f"script results-session ledger has no {family} entry"
-            )
-        elif not _valid_session_value(
+        entries = re.findall(rf"^- {re.escape(family)}:(.*)$", block, re.MULTILINE)
+        if len(entries) != 1:
+            errors.append(f"script results-session ledger requires exactly one {family} entry")
+            continue
+        match = re.fullmatch(r"\s+`([^`]+)`\s*", entries[0])
+        if not match or not _valid_session_value(
             match.group(1), allow_not_recorded=False
         ):
-            errors.append(
-                f"script {family} results-session value is invalid: "
-                f"{match.group(1)}"
-            )
-    author = re.search(
-        r"^`\[author\]` results sessions:\s+(.+?)\.\s*$",
-        top,
-        re.MULTILINE,
-    )
-    if author is None:
-        errors.append("top author results-session line is missing")
+            errors.append(f"script {family} results-session value is invalid: {entries[0].strip()}")
+    authors = re.findall(r"^`\[author\]` results sessions:(.*)$", top, re.MULTILINE)
+    if len(authors) != 1:
+        errors.append("expected exactly one top author results-session line")
     else:
-        values = ", ".join(re.findall(r"`([^`]+)`", author.group(1)))
-        if not values or not _valid_session_value(
-            values, allow_not_recorded=True
+        author = authors[0].strip()
+        if not re.fullmatch(r"`[^`]+`(?:,\s*`[^`]+`)*\.", author) or not _valid_session_value(
+            author.replace("`", "").removesuffix("."), allow_not_recorded=True
         ):
             errors.append(
                 "author results-session line must contain session IDs, "
@@ -186,12 +181,38 @@ def section_body(text: str, label: str) -> str | None:
     return text[heading.end():end]
 
 
+def markdown_tables(text: str):
+    """Yield the header and data rows of each pipe-delimited table."""
+    for block in re.findall(r"(?:^\|.*\|[ \t]*(?:\n|$))+", text, re.MULTILINE):
+        rows = [[cell.strip() for cell in re.split(r"(?<!\\)\|", line.rstrip()[1:-1])]
+                for line in block.splitlines()]
+        if (len(rows) >= 2 and len(rows[0]) == len(rows[1]) >= 2
+                and all(re.fullmatch(r":?-{3,}:?", cell) for cell in rows[1])):
+            yield rows[0], rows[2:]
+
+
 def has_markdown_table(text: str) -> bool:
-    return bool(re.search(
-        r"^\|.*\|\s*\n\|(?:\s*:?-{3,}:?\s*\|){2,}\s*$",
-        text,
-        re.MULTILINE,
-    ))
+    return any(len(row) == len(header) and any(row)
+               for header, rows in markdown_tables(text) for row in rows)
+
+
+def validate_claims(text: str) -> list[str]:
+    errors = []
+    found = False
+    for header, rows in markdown_tables(text):
+        columns = [cell.strip("*`").lower() for cell in header]
+        if "claim" not in columns or "status" not in columns:
+            continue
+        claim, status = columns.index("claim"), columns.index("status")
+        for row in rows:
+            found = True
+            if len(row) != len(header) or not row[claim]:
+                errors.append("Evidence status: missing claim or malformed row")
+            elif row[status] not in {"`PASS`", "`FAIL`", "`INCONCLUSIVE`", "`NOT RUN`"}:
+                errors.append(f"Evidence status: invalid status for {row[claim]}")
+    if not found:
+        errors.append("Evidence status: expected a populated Claim and Status table")
+    return errors
 
 
 def has_plot_or_rationale(text: str) -> bool:
@@ -265,6 +286,23 @@ def validate_analysis_ownership(text: str) -> list[str]:
     return errors
 
 
+def validate_evidence_sections(text: str, allow_placeholders: bool = False) -> list[str]:
+    errors = []
+    status = section_body(text, "Evidence status") or ""
+    errors.extend(validate_claims(status))
+    if not allow_placeholders:
+        reproduction = section_body(text, "Reproduction") or ""
+        commands = re.findall(r"^```(?:sh|bash)[ \t]*\n(.*?)^```[ \t]*$", reproduction, re.M | re.S)
+        if not any(block.strip() for block in commands):
+            errors.append("Reproduction: no reproducible shell command block found")
+        for label in ("Scalar and vector analysis", "PCAP statistics",
+                      "Frame exchange analysis", "Cross-layer findings and verdict"):
+            authored = strip_generated_blocks(section_body(text, label) or "")
+            if not re.sub(r"<!--.*?-->", "", authored, flags=re.DOTALL).strip():
+                errors.append(f"{label}: missing authored explanation")
+    return errors
+
+
 def main() -> int:
     args = parse_args()
     path = args.walkthrough
@@ -291,37 +329,17 @@ def main() -> int:
             errors.append(f"missing required section: {label}")
 
     if not args.allow_placeholders:
-        for pattern in PLACEHOLDER_PATTERNS:
-            if pattern.search(text):
-                errors.append(
-                    f"unresolved placeholder matched: {pattern.pattern}"
-                )
+        for token in unresolved_placeholders(text):
+            errors.append(f"unresolved placeholder: {token}")
 
-    if not re.search(r"`(?:PASS|FAIL|INCONCLUSIVE|NOT RUN)`", text):
-        errors.append("no evidence status value found")
-    if not re.search(r"```(?:sh|bash)\s", text):
-        errors.append("no reproducible shell command block found")
+    errors.extend(validate_evidence_sections(text, args.allow_placeholders))
     if not args.allow_placeholders:
         if not re.search(r"\.(?:sca|vec)\b", text, re.IGNORECASE):
             errors.append("no .sca or .vec artifact named")
         if not re.search(r"\.(?:pcap|pcapng)\b", text, re.IGNORECASE):
             errors.append("no PCAP artifact named")
-    if not re.search(r"^\|.+\|\s*$", text, re.MULTILINE):
-        errors.append("no Markdown evidence table found")
     if re.search(r"(?:\]\(|\s)/home/", text):
         errors.append("absolute /home path found; use relative paths")
-
-    generated_starts = len(
-        re.findall(r"<!--\s*BEGIN GENERATED:", text, re.IGNORECASE)
-    )
-    generated_ends = len(
-        re.findall(r"<!--\s*END GENERATED:", text, re.IGNORECASE)
-    )
-    if generated_starts != generated_ends:
-        errors.append(
-            "generated-section markers are unbalanced: "
-            f"{generated_starts} BEGIN, {generated_ends} END"
-        )
 
     for label in ("Scalar and vector analysis", "PCAP statistics"):
         body = section_body(text, label)

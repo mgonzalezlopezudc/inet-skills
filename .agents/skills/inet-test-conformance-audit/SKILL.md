@@ -13,6 +13,6 @@ description: Audit existing INET tests against protocol standards and assess the
 
 For each assertion outside the audited standard, apply the [regression assessment](references/regression-review.md). Record the intended contract, whether the assertion checks it correctly, and the practical regression it detects. Keep both judgments alongside the conformance verdict.
 
-For multi-file reviews, start the inventory and report early. Use the [report renderer](scripts/render_audit.py) to validate records and count verdicts. For independent reviews or usage constraints, see the [review execution guide](references/execution.md).
+For multi-file reviews, start the inventory and report early. Finish new audits with the [report renderer](scripts/render_audit.py) and `--strict`. For independent reviews or usage constraints, see the [review execution guide](references/execution.md).
 
 Use the checkout's scoped runner guidance when runtime evidence is needed. Use `inet-regression-testing` to design follow-up tests and `inet-code-review` for a general code diff review.

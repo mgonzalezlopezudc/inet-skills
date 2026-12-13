@@ -9,15 +9,13 @@ Use the checkout's gate and baseline procedures. Fingerprints detect changes in 
 
 ## Check the interface and baseline
 
-Run from the INET root with `--load ./inet.opp -p inet`. If the checkout has no `inet.opp`, use `--load @opp -p inet` with `INET_ROOT` pointing at it. [Check the active runner](../../references/command-execution.md#check-the-active-opp_repl-runner) before loading a recipe with `sim_time_limits`.
+[Check the runner, recipe and library](../../references/command-execution.md#check-the-active-opp_repl-runner).
 
 The current INET baseline is `tests/fingerprint/store.json`. Each entry identifies the directory, INI file, configuration, run number, simulation time limit, ingredients, fingerprint, and expected result. The project description selects `tplx`, `~tNl`, and `~tND` by default. These select event properties, packet lengths between network nodes, and packet data between network nodes, respectively. Both packet selections also include event times and node paths.
 
 ## Select and run cases
 
 For a diff-based run, use the fingerprint map to preview and run the affected cases. Confirm their relevance before choosing explicit filters for focused validation. [Test map workflow](../../references/coverage-repository.md#select-tests-for-a-change)
-
-Use the mode required by the checkout. The runner builds by default. `--no-build` requires matching current binaries, including for configuration discovery in some dry runs.
 
 ```sh
 opp_run_fingerprint_tests --load ./inet.opp -p inet -m debug \
@@ -42,20 +40,21 @@ For a mismatch:
 
 ## Update an approved baseline
 
-Follow the checkout's baseline procedure and obtain approval for the exact change. Pass the approved filters, mode, simulation arguments, and ingredients to the updater. Keep an explicit `--ingredients` restriction from the test invocation.
+Follow the [baseline procedure](../../references/command-execution.md#compare-and-update-baselines). The updater writes directly to the JSON store and defaults to all selected stored limits, even when the tester checked only the shortest one. Before running it, compare the selected directories, INI files, configurations, runs, limits and ingredients with the approved entries. Narrow any broader selection first.
+
+For one existing entry, set anchored directory, INI and configuration regexes and use the exact stored run, limit and ingredient. Preserve the test's ingredient restrictions. Split updates when approved entries have different limits or ingredient sets.
 
 ```sh
-opp_update_fingerprint_test_results --load ./inet.opp -p inet -m debug \
-  -f '<directly-related-regex>'
+opp_update_fingerprint_test_results --load ./inet.opp -p inet -m debug --stored-only \
+  -w "${directory_regex:?}" -i "${ini_regex:?}" -c "${config_regex:?}" -r "${run:?}" \
+  --sim-time-limit "${limit:?}" --ingredients "${ingredient:?}"
 git diff -- tests/fingerprint/store.json
 ```
 
-The command writes directly to the JSON store. `KEEP`, `UPDATE`, and `INSERT` describe store operations.
+Inspect the diff for unexpected values or changes to expected outcomes. Compare the rerun's actual limits with the updated entries. Use a verified API selection for additional limits, or flag those entries as unverified.
 
-The updater processes all selected stored limits by default while the tester can select only the shortest stored limit. Compare the rerun's actual limits with the updated entries. Use a verified API selection for additional limits, or flag those entries as unverified.
-
-For an approved new configuration, use `--no-stored-only` with exact directory, INI, and configuration filters plus `-r 0`. New entries use the INI simulation time limit. Confirm that this limit exists. Omit `--no-stored-only` from the subsequent test command to check the stored expectations.
+For an approved new configuration, replace `--stored-only` with `--no-stored-only` and select the approved run and ingredients. To use the INI simulation time limit, confirm it exists and omit `--sim-time-limit`. Omit `--no-stored-only` from the subsequent test command to check the stored expectations.
 
 ## Record evidence
 
-For a machine-readable handoff, [normalize the console log](../../references/command-execution.md#normalize-a-test-run) with runner `fingerprint`. Include actual time limits and ingredients. The adapter reports `UPDATE` and `INSERT` as `INCONCLUSIVE`.
+For a machine-readable handoff, [normalize the console log](../../references/command-execution.md#normalize-a-test-run) with runner `fingerprint`. Pass `--artifact "$case_inventory"` pointing to a retained file listing the actual simulation time limit and ingredients for each configuration and run. The v1 envelope links that file. Successful `UPDATE` and `INSERT` operations are `INCONCLUSIVE` for correctness. An execution error takes precedence.

@@ -46,5 +46,5 @@ Define the varied parameters or seeds and the failure criterion. Investigate dif
 - Use `inet-protocol-tests` for protocol suites under `tests/protocol`.
 - Use `inet-simulation-run` for network and other simulation configurations.
 - Use `inet-fingerprint-regression` for unintended trajectory changes. Use a direct assertion to establish correctness of new behavior.
-- Use `omnetpp-result-analysis` and `omnetpp-result-plotting` for recorded-value, statistical, and comparative result evidence.
-- Add `inet-80211-regression-testing` for Wi-Fi-specific feature gates and frame-exchange evidence.
+- The `results` profile provides `omnetpp-result-analysis` and `omnetpp-result-plotting` for recorded values and comparative evidence.
+- The `wifi` profile adds `inet-80211-regression-testing` for Wi-Fi feature gates and frame-exchange evidence.

@@ -13,13 +13,13 @@ Use the `opp_repl` and OMNeT++ Python dependencies selected by `.github/workflow
 
 Current `inet.opp` defaults to release mode and the `showcases` filter. Per-showcase `doc/media` links point into the `media` checkout. [Resolve the chart baseline](../../references/command-execution.md#resolve-the-pinned-baseline)
 
-Record the `media` revision and local changes. Keep the reference revision and Python environment fixed when comparing base and feature source.
+[Check the runner, recipe and library](../../references/command-execution.md#check-the-active-opp_repl-runner). Keep the Python environment fixed across comparisons.
 
 ## Select and run chart tests
 
 For a diff-based run, use the chart map with the baseline resolved for the checkout. [Test map workflow](../../references/coverage-repository.md#select-tests-for-a-change)
 
-For a focused check, run from the INET root with an explicit `-f` analysis path filter. `--no-build` skips compilation with current binaries in the selected mode. It still runs simulations.
+Use an explicit `-f` analysis path filter. `--no-build` still runs simulations.
 
 ```sh
 opp_run_chart_tests --load ./inet.opp -p inet -m release \
@@ -74,4 +74,4 @@ To re-export an existing chart from retained results with `opp_charttool imageex
 
 ## Update only approved reference images
 
-Follow the checkout's baseline procedure. With approval, pass the same explicit selectors, mode, and simulation arguments to `opp_update_chart_test_results`. Inspect the `media` diff and rerun the same test selection. Record the analysis files, chart IDs, image paths, Python environment, and separate simulation and comparison counts.
+Apply the [baseline procedure](../../references/command-execution.md#compare-and-update-baselines) with `opp_update_chart_test_results` and inspect the `media` diff. Record analysis files, chart IDs, image paths, Python environment and separate simulation and comparison counts.

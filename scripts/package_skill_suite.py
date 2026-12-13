@@ -17,11 +17,14 @@ from validate_skill_suite import (
     Validation,
     expand_profile,
     load_yaml,
+    deployment_inventory,
+    tracked_file_issue,
     validate_dependencies_and_profiles,
     validate_deployment_artifacts,
     validate_frontmatter_and_metadata,
     validate_project_guidance,
     validate_references,
+    validate_specialists,
     validate_verification_support,
 )
 
@@ -35,92 +38,40 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def profile_requirements(
-    name: str, profiles: dict, validation: Validation, stack: tuple[str, ...] = ()
-) -> set[str]:
-    if name in stack:
-        validation.error(f"deployment profile inheritance cycle: {' -> '.join(stack + (name,))}")
-        return set()
-    profile = profiles.get(name)
-    if not isinstance(profile, dict):
-        validation.error(f"unknown or invalid deployment profile: {name}")
-        return set()
-    requirements = set(profile.get("activation_requires", {}).get("all_files", []))
-    for parent in profile.get("extends", []):
-        requirements.update(profile_requirements(parent, profiles, validation, stack + (name,)))
-    return requirements
-
-
-def copy_resource(root: Path, output: Path, relative: str) -> None:
-    source = root / relative
-    destination = output / relative
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if source.is_dir():
-        shutil.copytree(
-            source,
-            destination,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-    else:
-        shutil.copy2(source, destination)
-
-
 def package_profile(
     *, root: Path, profile_name: str, output: Path, project_root: Path | None
 ) -> tuple[list[str], list[str]]:
     manifest = load_yaml(root / ".agents" / "skill-suite.yaml")
     validation = Validation()
     validate_project_guidance(root, manifest, validation)
+    validate_specialists(root, manifest, validation)
     validate_frontmatter_and_metadata(root, manifest, validation, write_metadata=False)
     validate_references(root, manifest, validation)
     validate_dependencies_and_profiles(manifest, validation)
     validate_verification_support(root, manifest, validation)
     profiles = manifest.get("profiles", {})
     skills = sorted(expand_profile(profile_name, profiles, validation))
-    requirements = sorted(profile_requirements(profile_name, profiles, validation))
     if validation.errors:
         return [], validation.errors
-
-    if requirements and project_root is None:
-        validation.error(
-            f"profile {profile_name} has checkout capability gates; --project-root is required"
-        )
-    elif project_root is not None:
-        for relative in requirements:
-            path = project_root / relative
-            if not path.exists():
-                validation.error(f"profile {profile_name} unavailable; missing {path}")
+    for name in skills:
+        spec = manifest["skills"][name]
+        if spec.get("requires_tracked_files"):
+            if project_root is None:
+                validation.error(f"profile {profile_name} has checkout capability gates; --project-root is required")
+                break
+            for relative in spec["checkout_requirements"]["required"]:
+                issue = tracked_file_issue(project_root, relative)
+                if issue:
+                    validation.error(f"profile {profile_name} unavailable: {issue}")
     if output.exists():
         validation.error(f"output already exists; choose a new directory: {output}")
     if validation.errors:
         return [], validation.errors
 
-    (output / ".agents" / "skills").mkdir(parents=True)
-    for skill in skills:
-        source = root / ".agents" / "skills" / skill
-        destination = output / ".agents" / "skills" / skill
-        shutil.copytree(
-            source,
-            destination,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-
-    shared_paths = sorted(
-        {
-            relative
-            for skill in skills
-            for relative in manifest["skills"][skill].get("deployment_files", [])
-        }
-    )
-    shared_paths.extend(manifest.get("shared_resources", []))
-    support = manifest.get("verification_results", {})
-    if isinstance(support, dict):
-        for key in ("schema", "adapter"):
-            relative = support.get(key)
-            if isinstance(relative, str):
-                shared_paths.append(relative)
-    for relative in sorted(set(shared_paths)):
-        copy_resource(root, output, relative)
+    for relative in sorted(deployment_inventory(root, manifest, set(skills))):
+        destination = output / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / relative, destination)
 
     (output / ".agents" / "deployment.json").write_text(
         json.dumps(
@@ -132,7 +83,7 @@ def package_profile(
         encoding="utf-8",
     )
 
-    validate_deployment_artifacts(output, validation)
+    validate_deployment_artifacts(output, validation, manifest, root=root)
     return skills, validation.errors
 
 

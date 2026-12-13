@@ -29,4 +29,4 @@ capinfos -c "$FILTERED"
 
 ## Walkthrough Tables for IEEE 802.11 Examples
 
-Use `inet-80211-walkthrough-writer` for publishing walkthrough tables. That workflow depends on the active checkout's shared analyzer.
+The optional `walkthrough` profile provides `inet-80211-walkthrough-writer` for publishing tables. It requires the active checkout to track both `examples/ieee80211/analysis/wifi_analysis.py` and its sibling `README.md`. If the skill or analyzer is unavailable, report the gap and keep TShark output diagnostic.

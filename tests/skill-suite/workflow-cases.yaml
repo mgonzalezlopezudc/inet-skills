@@ -190,13 +190,13 @@ cases:
 
   - id: multi-evidence-runtime-debug
     area: debugging
-    prompt: Diagnose a Wi-Fi packet loss that may involve INI selection, MAC state, and PHY reception.
+    prompt: Delegate independent configuration and runtime investigations of Wi-Fi packet loss. Reconcile conflicting INI, MAC and PHY evidence.
     expected_skills: [inet-agent-orchestration, inet-80211-packet-debugging]
     required_gates:
       - independent-evidence-lanes
       - smallest-reproduction
       - first-causal-divergence
-      - evidence-authority-order
+      - reconcile-revision-configuration-library-and-observation-boundary
 
   - id: repeated-run-results
     area: results

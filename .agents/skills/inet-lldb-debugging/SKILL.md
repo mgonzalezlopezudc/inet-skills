@@ -16,4 +16,4 @@ TOOL='lldb --' inet --debug -u Cmdenv -f "$ini" -c "$config" -r "$run" \
 
 `--debug-on-errors=true` traps at the reported error. For an automated backtrace, set `TOOL='lldb -b -o run -o bt --'`. If invoking LLDB directly, reconstruct the argument list from `inet --debug --printcmd`. The printed command leaves semicolon-separated exclusions unquoted, so copy the value as one argument.
 
-Inspect stored fields with `frame variable` before expressions that call simulator methods. Use `inet-packet-tag-debugging` for packet internals and the breakpoint reference in `inet-80211-packet-debugging` for MAC and PHY decisions.
+Inspect stored fields with `frame variable` before expressions that call simulator methods. Use `inet-packet-tag-debugging` for packet internals. The `wifi` profile adds the MAC and PHY breakpoint reference in `inet-80211-packet-debugging`.

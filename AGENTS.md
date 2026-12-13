@@ -1,28 +1,38 @@
 # Working in the INET skill source repository
 
-This file routes work; it does not copy project policy. The skill source is maintained separately from an INET checkout and must remain usable without a local deployment of its skills.
+The skill source is maintained separately from an INET checkout and must remain usable without a local deployment of its skills.
 
 Handle bounded tasks directly. For delegation or independent specialist review, follow [INET agent orchestration](.agents/skills/inet-agent-orchestration/SKILL.md) for role selection, reasoning effort, context and cost controls.
 
-When a skill task depends on INET project requirements, identify the active INET checkout from the task context and read its stable `doc/project/README.md` entry point. Follow the routes exposed there and use the current documents' paths, terms, commands, modes, approval requirements, and protection status. If the entry point or required route is missing, report the gap and do not treat it as permission. The packaged skills carry the discovery procedure in `.agents/references/project-guidance-discovery.md`.
+For work that depends on INET project requirements, follow [project guidance discovery](.agents/references/project-guidance-discovery.md) in the active INET checkout.
 
 For commit messages and pull request descriptions in this repository, follow the [writing guidance for human reviewers](.agents/skills/inet-pull-request-authoring/SKILL.md#write-descriptions-for-human-review).
 
-For changes to this repository, keep package integrity and skill behavior independently verifiable. Run the checks with a Python interpreter that can import `yaml` and `jsonschema`. If an active simulation environment lacks either dependency, use an interpreter that supplies the suite dependencies.
+Use Python 3.11 or newer with `yaml` and `jsonschema`. Run the following checks after changes. They verify package structure and executable helpers. Use the [decision evaluations](tests/skill-suite/evaluations/README.md) to assess agent behavior separately.
 
 ```sh
 python3 scripts/validate_skill_suite.py --root . --check
 python3 -m unittest discover -s tests/skill-suite -p 'test_*.py' -v
 ```
 
-Validate an isolated profile in a directory outside the repository. The output directory must not already exist:
+The suite includes walkthrough validation. For standards processor changes, also run its tests.
+
+```sh
+PYTHONPATH=python python3 -m unittest discover -s python/inet/standards -t python
+```
+
+For the optional IEEE checks, set `INET_STANDARDS_CORPUS` to the shared IEEE index and `INET_STANDARDS_PAGES` to its `documents/ieee80211-2024/pages` directory.
+
+Declare each skill's additional files under its `resources` in `.agents/skill-suite.yaml`, relative to the skill directory. The packager includes `SKILL.md` and generated metadata automatically.
+
+Validate an isolated profile outside the repository. Use a fresh output directory for each profile. The default profile exercises both platforms' specialist bindings.
 
 ```sh
 package_parent="$(mktemp -d)"
-python3 scripts/package_skill_suite.py --root . --profile results \
+python3 scripts/package_skill_suite.py --root . --profile default \
   --output "$package_parent/deployment"
 python3 scripts/validate_skill_suite.py --root . --check \
   --deployment-root "$package_parent/deployment"
 ```
 
-Use `apply_patch` for hand-authored file changes. Keep generated metadata synchronized through the validator's supported option, and do not write package output into an active INET checkout or its skill copy.
+Use `apply_patch` for hand-authored changes. Edit shared specialist definitions and skill metadata in `.agents/skill-suite.yaml`. Run `python3 scripts/validate_skill_suite.py --root . --write-metadata` to regenerate the platform files and [model catalog](MODELS.md). Keep package output outside active INET checkouts and skill copies.
