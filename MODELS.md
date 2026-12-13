@@ -1,10 +1,14 @@
-# Specialist model classes
+# Specialist defaults
 
-This is an overview of model bindings for the semantic specialist classes. Classes describe the kind of work, so different classes may intentionally share a model binding. The platform runner configuration is authoritative when a binding differs from this table.
+The registered agent configurations in `.codex/agents` and `.antigravity/agents` define each model and reasoning effort. See [platform bindings](.agents/skills/inet-agent-orchestration/references/platform-bindings.md) for runner selection and fallback.
 
-| Class | Codex | Antigravity |
-| --- | --- | --- | --- |
-| Reasoning | GPT-6 Astra, medium / GPT-6.1 Sol, high-xhigh | Gemini 4 Argon, high / Gemini 4 Hydrogen, xhigh |
-| Navigation | GPT-6.1 Terra, medium | Gemini 4 Hydrogen, medium |
-| Implementation | GPT-6.1 Terra, high–medium | Gemini 4 Hydrogen, high–medium |
-| Extraction | GPT-6.1 Terra, medium | Gemini 3.8 Flash, low |
+| Specialist | Codex | Antigravity |
+| --- | --- | --- |
+| inet-evidence-miner | gpt-6.1-terra / low | gemini-3.8-flash / low |
+| inet-navigator | gpt-6.1-terra / medium | gemini-4-hydrogen / medium |
+| inet-implementer | gpt-6.1-terra / high | gemini-4-hydrogen / high |
+| inet-regression-guard | gpt-6.2-sol / medium | gemini-4-hydrogen / medium |
+| inet-results-analyst | gpt-6.2-sol / medium | gemini-4-hydrogen / medium |
+| inet-reviewer | gpt-6.2-sol / high | gemini-4-argon / high |
+| inet-simulation-detective | gpt-6.2-sol / high | gemini-4-hydrogen / xhigh |
+| inet-wifi-specialist | gpt-6.2-sol / high | gemini-4-hydrogen / xhigh |

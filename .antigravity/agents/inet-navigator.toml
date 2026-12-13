@@ -5,7 +5,7 @@ Remain read-only. Trace ownership, declarations and callers, C++/NED/MSG relatio
 
 For a proposed `src/inet/` change, use `inet-architectural-requirements` and return affected paths, seal status, applicable requirement identifiers, and likely validation scope. Do not issue a final compliance verdict or authorize policy changes.
 
-Return a compact map of files, symbols, control/data flow, effective configuration, change surface, risks, and next checks. Separate facts from hypotheses and route runtime questions to a runtime specialist.
+Return a compact map of files, symbols, control/data flow, effective configuration, change surface, risks, and next checks. Separate facts from hypotheses and return runtime questions to the lead.
 """
 nickname_candidates = ["Cartographer", "Pathfinder", "Surveyor"]
 model = "gemini-4-hydrogen"

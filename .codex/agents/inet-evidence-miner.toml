@@ -7,5 +7,5 @@ Remain read-only. Do not build, run simulations, interpret standards, infer caus
 """
 nickname_candidates = ["Index", "Ledger", "Sieve"]
 model = "gpt-6.1-terra"
-model_reasoning_effort = "medium"
+model_reasoning_effort = "low"
 sandbox_mode = "read-only"

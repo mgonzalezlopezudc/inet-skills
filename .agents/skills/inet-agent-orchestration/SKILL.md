@@ -7,6 +7,14 @@ description: Route delegated OMNeT++/INET planning, implementation, diagnosis, a
 
 Use [project guidance discovery](../../references/project-guidance-discovery.md) for planning, protection, and verification requirements.
 
+## Decide whether to delegate
+
+Handle bounded work directly, including simple searches, retrieval of a known clause and established test commands. Delegate when requested, when independent review is required, or when a specialist can resolve a material uncertainty or parallel work can save time with little duplication. Select only the rows below that answer open questions.
+
+The lead owns the decision and assigns work one level deep. Ask specialists to return follow-up questions to the lead. Give each a distinct question, relevant paths and revision, write boundaries, and a concise evidence request. Share relevant observations instead of copying whole logs or conversation histories. Preserve requested independence, fresh contexts, model and effort.
+
+Reuse a specialist for related follow-ups unless independence requires a new context. Accept supported results and investigate gaps or conflicts. After a correction, recheck affected claims and dependencies while preserving required review coverage. Stop dispatching once the evidence satisfies the task and applicable checks.
+
 ## Assign specialists
 
 | Question or deliverable | Specialist |
@@ -15,17 +23,23 @@ Use [project guidance discovery](../../references/project-guidance-discovery.md)
 | Normative Wi-Fi behavior or MAC/PHY model divergence | `inet-wifi-specialist` |
 | Runtime mechanism, timing, packet loss, crash, or hang | `inet-simulation-detective` |
 | Bounded production change with an established behavior contract | `inet-implementer` |
-| Deterministic regression or focused verification | `inet-regression-guard` |
-| Simulation result extraction, comparison, or plots | `inet-results-analyst` |
-| Exact inventory or filtering of existing artifacts | `inet-evidence-miner` |
+| Regression design, reproduction or assessment of test coverage | `inet-regression-guard` |
+| Metric selection, run comparison, uncertainty or plots | `inet-results-analyst` |
+| Exact inventory or filtering of existing artifacts, including specified scalar values | `inet-evidence-miner` |
 | Independent plan or implementation review, or formal architecture/sealing verdict | `inet-reviewer` |
 
 See [platform bindings](references/platform-bindings.md) for runner selection. Keep the evidence miner's assignment to observations and give causality or normative questions to the relevant specialist.
 
+## Control cost
+
+Use the [registered defaults](../../../MODELS.md). If Sol cannot resolve a review, diagnosis or standards question, supply missing evidence first. If a consequential uncertainty remains, consider GPT-6.3 Astra for that question alone when the runner and budget permit. Reserve `xhigh` for difficult conflicts that remain unresolved.
+
+Before scaling a large batch, pilot representative cases and check quality and measured usage against the remaining allowance or authorized budget. Respect billing limits. If usage is unavailable, report the gap and avoid claiming savings. Track completed items and retry only missing or failed work. Follow the task skill's specific pilot and review instructions.
+
 ## Implementation plan handoffs
 
-- Give specialists the same checkout revision and relevant local changes. Ask the navigator for the production caller, effective configuration, and owner. Ask the regression guard to tie the proposed stimulus and observations to that path and identify the expected before/after result.
-- Give the independent reviewer the exact draft, checkout, and applicable plan checklist. Include commit dependencies and any reviewer documents required for protocol commits.
+- Share the checkout revision and relevant local changes. For uncertain ownership, ask the navigator for the production caller, effective configuration and owner. For uncertain verification, ask the regression guard to tie the proposed stimulus and observations to that path and identify the expected before/after result.
+- The lead reconciles the evidence into one draft. For independent review, supply the exact draft, checkout and applicable plan checklist. Include commit dependencies and any reviewer documents required for protocol commits.
 
 ## Implementation and review handoffs
 
