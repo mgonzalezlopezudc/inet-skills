@@ -19,7 +19,7 @@ sources=(--standards-dir "$standards_root" --output "$corpus"
 ./bin/inet_process_standards status "${sources[@]}"
 ```
 
-Reuse the index when it reports `corpus=ready` and both documents are `fresh`. When the index needs rebuilding and both PDFs are available, run `./bin/inet_process_standards build "${sources[@]}"` in the same shell. A build replaces the index, so use a dedicated ETSI output path.
+Reuse the index when it reports `corpus=ready`, `extractor=fresh` and both documents are `fresh`. When the index needs rebuilding and both PDFs are available, run `./bin/inet_process_standards build "${sources[@]}"` in the same shell. A build replaces the index, so use a dedicated ETSI output path.
 
 ```sh
 ./bin/inet_process_standards search 'channel busy ratio' \

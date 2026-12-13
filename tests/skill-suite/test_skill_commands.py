@@ -1,18 +1,193 @@
+from contextlib import chdir, redirect_stdout
+import fcntl
+from io import StringIO
 import json
 from pathlib import Path
+import runpy
 import shlex
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 import yaml
 
 
 SKILLS = Path(__file__).resolve().parents[2] / ".agents/skills"
+UPDATE_HELPER = SKILLS / "inet-fingerprint-regression/scripts/select_update.py"
 
 
 class SkillCommandsTest(unittest.TestCase):
+    def test_statistical_preview_and_execution_share_scope(self):
+        skill = (SKILLS / "inet-statistical-tests/SKILL.md").read_text()
+        blocks = [block.split("```")[0] for block in skill.split("```bash\n")[1:]]
+        stub = ("opp_run_statistical_tests() { echo \"$@\"; }\n"
+                "mode=release directory_regex=folder ini_regex=file config_regex=General\n")
+        output = subprocess.check_output(["bash", "-eu", "-c", stub + "\n".join(blocks[:2])], text=True)
+        scope = "--load ./inet.opp -p inet -m release -w folder -i file -c General"
+        self.assertEqual([scope + " --dry-run --no-build", scope], output.splitlines())
+
+    def test_fingerprint_companions_match_limit_and_avoid_duplicate_arguments(self):
+        companion_args = runpy.run_path(str(UPDATE_HELPER))["companion_args"]
+        def group(limit, *members):
+            return SimpleNamespace(sim_time_limit=limit, tasks=[
+                SimpleNamespace(ingredients=name, fingerprint=True) for name in members])
+
+        args = {"tplx": [], "~tNl": ["calculator"], "~tND": ["calculator", "crc"], "tyf": ["gui"]}
+        groups = [group("2s", "tyf"), group("1s", "tplx", "~tND", "~tNl")]
+        for ingredient, expected in (("tplx", ["calculator", "crc"]), ("~tNl", ["crc"]), ("~tND", [])):
+            self.assertEqual(expected, companion_args(groups, ingredient, "1s", False, args.get))
+        self.assertEqual([], companion_args(groups, "tplx", "2s", False, args.get))
+        self.assertEqual(["gui"], companion_args(groups, "tplx", "2s", True, args.get))
+
+    def test_exact_fingerprint_selection(self):
+        helper = runpy.run_path(str(UPDATE_HELPER))
+        config = SimpleNamespace(working_directory="example", ini_file="omnetpp.ini", config="General")
+
+        def task(run, limit="1s", ingredient="tplx"):
+            sim = SimpleNamespace(simulation_config=config, run_number=run, sim_time_limit=limit)
+            return SimpleNamespace(simulation_task=sim, ingredients_list=[ingredient])
+
+        candidates = [task(0), task("$distance==200"), task(0, "2s"), task(0, ingredient="~tND")]
+        for selected in candidates:
+            batch = SimpleNamespace(tasks=candidates.copy())
+            output = StringIO()
+            with redirect_stdout(output):
+                helper["select_one"](batch, helper["task_key"](selected))
+            self.assertEqual([selected], batch.tasks)
+            self.assertEqual(len(candidates) + 1, len(output.getvalue().splitlines()))
+        for tasks in ([], [task(0), task(0)], [task("0")]):
+            with redirect_stdout(StringIO()), self.assertRaises(ValueError):
+                helper["select_one"](SimpleNamespace(tasks=tasks), helper["task_key"](task(0)))
+
+    def test_fingerprint_snapshot_requires_current_expectations(self):
+        helper = runpy.run_path(str(UPDATE_HELPER))
+        key = ("example", "omnetpp.ini", "General", "$distance==200", "1s", "tplx")
+        entry = dict(zip(helper["FIELDS"], key), fingerprint="1234-abcd", test_result="PASS")
+        with tempfile.TemporaryDirectory() as directory:
+            store = Path(directory) / "store.json"
+            store.write_text(json.dumps([entry]))
+            helper["check_snapshot"](store, entry, key)
+            for field, stale in (("fingerprint", "0000-0000"), ("test_result", "ERROR")):
+                for copy in (entry | {field: stale}, {k: v for k, v in entry.items() if k != field}):
+                    with self.assertRaisesRegex(ValueError, field):
+                        helper["check_snapshot"](store, copy, key)
+            for rows in ([], [entry, entry]):
+                store.write_text(json.dumps(rows))
+                with self.assertRaisesRegex(ValueError, "one existing"):
+                    helper["check_snapshot"](store, entry, key)
+
+    def test_existing_fingerprint_update_requires_one_completed_result(self):
+        helper = runpy.run_path(str(UPDATE_HELPER))
+        for outcomes, status in ((["KEEP"], 0), (["UPDATE"], 0), (["ERROR"], 1), (["SKIP"], 1),
+                                 (["CANCEL"], 1), (["INSERT"], 1), ([], 1), (["KEEP", "UPDATE"], 1)):
+            with self.subTest(outcomes=outcomes):
+                results = [SimpleNamespace(result=value) for value in outcomes]
+                batch = SimpleNamespace(run=lambda: SimpleNamespace(results=results))
+                self.assertEqual(status, helper["apply_update"](batch, {}))
+
+    def test_insert_requires_absent_numeric_key_and_one_insert(self):
+        helper = runpy.run_path(str(UPDATE_HELPER))
+        key = ("example", "omnetpp.ini", "General", 0, "1s", "tplx")
+        entry = dict(zip(helper["FIELDS"], key))
+        with tempfile.TemporaryDirectory() as directory:
+            store = Path(directory) / "store.json"
+            store.write_text("[]")
+            helper["check_snapshot"](store, entry, key, insert=True)
+            with self.assertRaisesRegex(ValueError, "numeric"):
+                helper["check_snapshot"](store, entry | {"run_number": "0"},
+                                         (*key[:3], "0", *key[4:]), insert=True)
+            store.write_text(json.dumps([entry]))
+            with self.assertRaisesRegex(ValueError, "existing"):
+                helper["check_snapshot"](store, entry, key, insert=True)
+        for outcome in ("INSERT", "KEEP", "UPDATE", "ERROR", "CANCEL", "SKIP"):
+            batch = SimpleNamespace(run=lambda: SimpleNamespace(results=[SimpleNamespace(result=outcome)]))
+            self.assertEqual(0 if outcome == "INSERT" else 1, helper["apply_update"](batch, {}, insert=True))
+
+    def test_apply_requires_full_flag(self):
+        for flag in ("--a", "--app", "--appl"):
+            result = subprocess.run([sys.executable, UPDATE_HELPER, "--mode", "debug", "entry", flag],
+                                    text=True, capture_output=True)
+            self.assertEqual(2, result.returncode)
+            self.assertIn("unrecognized arguments", result.stderr)
+
+    def test_apply_requires_matching_preview_before_running(self):
+        helper = runpy.run_path(str(UPDATE_HELPER))
+        preview = helper["preview_or_apply"]
+        args = SimpleNamespace(mode="debug", operation="update", apply=None)
+        entry = {"ingredients": "tplx", "run_number": 0}
+        options = {"append_args": ["calculator", "crc"], "cpu_time_limit": "600s"}
+        batch = Mock()
+        batch.run.return_value.results = [SimpleNamespace(result="UPDATE")]
+        output = StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(0, preview(args, entry, batch, options, []))
+        args.apply = output.getvalue().split()[-1]
+        self.assertRegex(args.apply, r"^[0-9a-f]{64}$")
+        for field, value in (("mode", "release"), ("operation", "insert"), ("apply", "")):
+            with patch.object(args, field, value), self.assertRaisesRegex(SystemExit, "preview"):
+                preview(args, entry, batch, options, [])
+        for changed, settings, own in (
+            (entry, options | {"append_args": ["calculator"]}, []),
+            (entry, options | {"cpu_time_limit": "60s"}, []),
+            (entry | {"run_number": "0"}, options, []),
+            (entry, options, ["other"]),
+        ):
+            with self.assertRaisesRegex(SystemExit, "preview"):
+                preview(args, changed, batch, settings, own)
+        batch.run.assert_not_called()
+        self.assertEqual(0, preview(args, entry, batch, options, []))
+        batch.run.assert_called_once_with(**options)
+
+    def test_apply_locks_store_during_snapshot_and_runner(self):
+        helper = runpy.run_path(str(UPDATE_HELPER))
+        main = helper["main"]
+        phases = []
+
+        def verify_lock(store, phase):
+            with store.open("rb") as other:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            phases.append(phase)
+
+        def snapshot(store, *args):
+            verify_lock(store, "snapshot")
+            helper["check_snapshot"](store, *args)
+
+        def run(args, key, entry):
+            verify_lock(helper["STORE"], "runner")
+            return 0
+
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            store = Path("tests/fingerprint/store.json")
+            store.parent.mkdir(parents=True)
+            store.write_text("[]")
+            key = ("example", "omnetpp.ini", "General", 0, "1s", "tplx")
+            Path("entry").write_text(json.dumps(dict(zip(helper["FIELDS"], key))))
+            argv = ["helper", "--mode", "debug", "--operation", "insert", "entry", "--apply", "digest"]
+            with patch.object(sys, "argv", argv), patch.dict(main.__globals__, check_snapshot=snapshot,
+                                                             run_selected=run):
+                self.assertEqual(0, main())
+            self.assertEqual(["snapshot", "runner"], phases)
+            with store.open("rb") as other:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_update_command_preserves_status_and_checks_diff(self):
+        skill = (SKILLS / "inet-fingerprint-regression/SKILL.md").read_text()
+        command = next(block.split("```")[0] for block in skill.split("```sh\n")[1:]
+                       if "--apply" in block.split("```")[0])
+        for update, diff, expected in ((7, 0, 7), (0, 0, 0), (0, 3, 3), (7, 3, 7)):
+            with self.subTest(update=update, diff=diff), tempfile.TemporaryDirectory() as directory:
+                stub = (f"python3() {{ echo update; return {update}; }}\n"
+                        f"git() {{ echo diff; return {diff}; }}\n"
+                        "mode=debug entry=fixture skill_dir=. operation=update preview_sha=digest\n")
+                result = subprocess.run(["sh", "-ec", stub + command], cwd=directory,
+                                        text=True, capture_output=True)
+                self.assertEqual(["update", "diff"], result.stdout.splitlines())
+                self.assertEqual(expected, result.returncode)
+
     def init_repository(self, directory):
         def git(*args):
             return subprocess.check_output(

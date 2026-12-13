@@ -12,7 +12,7 @@ Use the checkout's build and test requirements to choose the mode. For debug bui
 - runner and INET library: `opp_run_dbg` and `src/libINET_dbg.so`;
 - custom project libraries: their debug variants.
 
-Use `inet --debug --printcmd` to inspect launcher resolution. Use the resulting runner and library arguments for a direct LLDB invocation.
+[Inspect launcher arguments](../../references/command-execution.md#inspect-launcher-arguments) to confirm the loaded runner and library.
 
 For an additional model library, pass its stem to `-l` so OMNeT++ adds the platform prefix, mode suffix, and extension. For example, `inet --debug -l ./PassiveScanAudit ...` resolves `./libPassiveScanAudit_dbg.so` on Linux. A stem such as `./libPassiveScanAudit_dbg` duplicates the prefix and debug suffix. If the invocation requires an exact file, pass its path including the extension.
 

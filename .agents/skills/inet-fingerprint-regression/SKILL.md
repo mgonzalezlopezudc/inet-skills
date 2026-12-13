@@ -40,20 +40,35 @@ For a mismatch:
 
 ## Update an approved baseline
 
-Follow the [baseline procedure](../../references/command-execution.md#compare-and-update-baselines). The updater writes directly to the JSON store and defaults to all selected stored limits, even when the tester checked only the shortest one. Before running it, compare the selected directories, INI files, configurations, runs, limits and ingredients with the approved entries. Narrow any broader selection first.
+Follow the [baseline procedure](../../references/command-execution.md#compare-and-update-baselines). The updater writes directly to the JSON store and defaults to all selected stored limits, even when the tester checked only the shortest one. With `--stored-only`, the runner can append stored iteration-variable filters after applying `-r` to numeric runs. Even `-r 0` can select many entries.
 
-For one existing entry, set anchored directory, INI and configuration regexes and use the exact stored run, limit and ingredient. Preserve the test's ingredient restrictions. Split updates when approved entries have different limits or ingredient sets.
+The [selection helper](scripts/select_update.py) uses a POSIX advisory lock on the whole store from validation through writing. Keep other writers, including native updaters and editors, idle until it exits. Even updates to different keys rewrite the same file.
+
+Run the helper from the INET root with the checkout's `inet.opp` and a Python environment that imports the matching `opp_repl`. The helper disables builds, so use a current build for `mode`. Set `skill_dir` to this skill's directory and prepare a separate JSON file named by `entry` for one approved key.
+
+- Set `operation=update` and copy the complete stored object, preserving the integer or filter string in `run_number`. Both invocations check the original fingerprint and expected outcome.
+- Set `operation=insert` for a new key. Supply `working_directory`, `ini_file`, `config`, integer `run_number`, explicit `sim_time_limit` and `ingredients` for one ingredient. Both invocations require the key to be absent.
 
 ```sh
-opp_update_fingerprint_test_results --load ./inet.opp -p inet -m debug --stored-only \
-  -w "${directory_regex:?}" -i "${ini_regex:?}" -c "${config_regex:?}" -r "${run:?}" \
-  --sim-time-limit "${limit:?}" --ingredients "${ingredient:?}"
-git diff -- tests/fingerprint/store.json
+python3 "$skill_dir/scripts/select_update.py" --operation "${operation:?}" --mode "${mode:?}" "${entry:?}"
+```
+
+Match the preview's `Selected` line to the approval. For default ingredients, check the additional simulation arguments from the same run and limit, such as computed checksums from `~tND`. Set `preview_sha` to the reviewed `Preview SHA-256` value. Reuse the same operation and entry file. The helper rechecks the digest under the store lock before writing the selected ingredient. If it differs, review a fresh preview.
+
+Success requires exactly one `KEEP` or `UPDATE` for an existing key, or one `INSERT` for a new key. Preserve the status when inspecting the diff.
+
+```sh
+(
+  status=0
+  python3 "$skill_dir/scripts/select_update.py" --operation "${operation:?}" --mode "${mode:?}" "${entry:?}" --apply "${preview_sha:?}" || status=$?
+  diff_status=0
+  git diff -- tests/fingerprint/store.json || diff_status=$?
+  if [ "$status" -eq 0 ]; then status=$diff_status; fi
+  exit "$status"
+)
 ```
 
 Inspect the diff for unexpected values or changes to expected outcomes. Compare the rerun's actual limits with the updated entries. Use a verified API selection for additional limits, or flag those entries as unverified.
-
-For an approved new configuration, replace `--stored-only` with `--no-stored-only` and select the approved run and ingredients. To use the INI simulation time limit, confirm it exists and omit `--sim-time-limit`. Omit `--no-stored-only` from the subsequent test command to check the stored expectations.
 
 ## Record evidence
 

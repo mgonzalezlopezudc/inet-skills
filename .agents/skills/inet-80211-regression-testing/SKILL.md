@@ -5,8 +5,6 @@ description: Add IEEE 802.11 invariants, standards requirements, HE/EHT feature 
 
 # IEEE 802.11 regression testing
 
-Use with `inet-regression-testing`.
-
 Use [project-guidance-discovery.md](../../references/project-guidance-discovery.md) to discover the active checkout's current WLAN guidance. For a normative claim, use `ieee80211-standards` to identify the applicable standard revision, clause, role, and negotiated conditions. Define the expected exchange from that evidence. Distinguish normative behavior from an intentional documented model limitation.
 
 ## WLAN invariant selection

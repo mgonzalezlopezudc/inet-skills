@@ -21,6 +21,10 @@ For a separate `opp_repl` source checkout, activate the compatible Python enviro
 
 The OMNeT++ virtual environment can lack `yaml` or `jsonschema` even when it runs simulations. For a checkout gate that starts `python3` via PATH, `PATH="/usr/bin:$PATH"` can select system Python for that gate after its imports pass.
 
+## Inspect launcher arguments
+
+Run `inet --debug --printcmd` from the scenario directory with the reproduction arguments to inspect the runner, library and NED paths. When invoking the runner directly or through LLDB, pass the entire semicolon-separated `-x` exclusion list as one quoted argument. The printed command can leave that value unquoted.
+
 ## Check the active opp_repl runner
 
 Before a map-based run or when `inet.opp` uses `sim_time_limits`, load a runner compatible with the checkout's workflow. Set `runner` to the suite executable and check resolution after loading the environment:
@@ -68,6 +72,10 @@ An unreadable external Git directory can make a linked checkout report `fatal: n
 
 Create a clean verification worktree on its destination filesystem with `git worktree add --detach "$destination" "$ref"`. Moving an existing worktree across mounts can fail with `Invalid cross-device link`. If a runner needs baselines at a specific relative path, a free path can link to an existing pinned worktree. Verify the resolved checkout and SHA with `git -C "$baseline_path" rev-parse --show-toplevel HEAD`. Isolate writable chart outputs because the chart runner can export beside the reference images.
 
+## History execution logs
+
+Keep a resumable execution log outside the checkout or in an ignored directory. Before using `ai-logs/executions/`, confirm that `git check-ignore -q -- "$log_path"` succeeds for the intended file. Local exclusions vary across clones, and change-based selection includes unignored untracked files. Link lengthy initial analysis from the log.
+
 ## Compare and update baselines
 
 Follow the checkout's baseline procedure. Record the reference revision and local edits. Hold the reference and environment fixed across a source comparison. Obtain approval for exact expectation changes before replacement. Use the approved selectors, mode and simulation arguments, inspect the diff and rerun the same scoped tests. Publication requires separate authorization.
@@ -110,7 +118,9 @@ Use the checkout's gate guide and the active script's usage. Range and scope syn
 | `check-architecture.sh` | Optional positional subtree |
 | `check-naming.sh` | `--base "$base"` and optional positional subtree. Run from the checkout being checked. |
 | `check-source-seals.sh` | `--base "$base" --head "$head"` for a committed comparison, `--diff` for local edits |
-| `check-baselines.sh` | Positional `"$base..$head"` |
+| `check-baselines.sh` | Positional `"$base..$head"` and optional repeated `--baseline-repository KIND=PATH` |
+
+For unpublished pins, append `--baseline-repository statistical=statistics --baseline-repository chart=media` to check the local clones. This verifies local history only. Omit those overrides to check availability in the repositories named by `inet.opp` at the base revision.
 
 ## Normalize a test run
 
@@ -121,4 +131,4 @@ python3 "$adapter" --runner "$runner" --input "$log" --command "$invocation" \
   --working-directory "$workdir" --exit-code "$status" --output "$report"
 ```
 
-Attach scope, mode, configuration, run, seed, and artifact paths when applicable. For baseline changes, pass the recorded expectation and approval. Use an interpreter with `jsonschema`.
+Attach scope, mode, configuration, run, seed, and artifact paths when applicable. Pass a number or quoted iteration-variable filter with `--run`. Use `--run-filter` to preserve a numeric-looking string. For baseline changes, pass the recorded expectation and approval. Use an interpreter with `jsonschema`.

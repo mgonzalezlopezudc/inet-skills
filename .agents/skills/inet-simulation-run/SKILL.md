@@ -13,4 +13,4 @@ Put the launcher mode first. `inet -m debug` can send `debug` to OMNeT++ as an I
 inet --debug -u Cmdenv -f omnetpp.ini -c "$config" -r "$run"
 ```
 
-Use `inet --debug --printcmd` to inspect the resolved arguments. Its output can contain an unquoted semicolon-separated `-x` value. Pass that list as one argument to a direct invocation. For a debugger, use the launcher form in `inet-lldb-debugging`.
+[Inspect launcher arguments](../../references/command-execution.md#inspect-launcher-arguments) before invoking the runner directly. For a debugger, use the launcher form in `inet-lldb-debugging`.

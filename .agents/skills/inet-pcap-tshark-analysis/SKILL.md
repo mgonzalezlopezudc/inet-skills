@@ -9,7 +9,7 @@ Choose observation points using the active checkout's simulation diagnosis guide
 
 `moduleNamePatterns` selects where `PcapRecorder` observes packets. `dumpProtocols` selects their recorded representation. Start with computed checksum/FCS modes for fields serialized into the capture. These modes affect packet processing, so keep them effective for both sides of any measured comparison or retain a separate original-mode reproduction.
 
-Use separate files for observation points. Check packet counts with `capinfos -c` and decode representative frames with `tshark -n -r <capture.pcapng> -c 10`. An empty PCAPng file can still have a header and nonzero size.
+Use separate files for observation points. Set `PCAP` to the capture path. Check packet counts with `capinfos -c "$PCAP"` and decode the first ten frames with `tshark -n -r "$PCAP" -c 10`. An empty PCAPng file can still have a header and nonzero size.
 
 ## References
 

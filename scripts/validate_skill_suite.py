@@ -861,7 +861,7 @@ def validate_verification_support(root: Path, manifest: dict, validation: Valida
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--root", type=Path, help="skill repository root; defaults from this script")
     parser.add_argument("--project-root", type=Path, help="active INET checkout for capability checks")
     parser.add_argument("--check-tools", action="store_true", help="check required command availability")
@@ -875,12 +875,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         type=Path,
         help="check packaged references, specialist availability and generated artifacts",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--write-metadata",
         action="store_true",
         help="regenerate skill metadata, specialist TOMLs and MODELS.md from the manifest",
     )
-    parser.add_argument(
+    mode.add_argument(
         "--check",
         action="store_true",
         help="explicit drift-check mode (the default when --write-metadata is absent)",

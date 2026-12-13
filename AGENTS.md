@@ -8,14 +8,16 @@ For work that depends on INET project requirements, follow [project guidance dis
 
 For commit messages and pull request descriptions in this repository, follow the [writing guidance for human reviewers](.agents/skills/inet-pull-request-authoring/SKILL.md#write-descriptions-for-human-review).
 
-Use Python 3.11 or newer with `yaml` and `jsonschema`. Run the following checks after changes. They verify package structure and executable helpers. Use the [decision evaluations](tests/skill-suite/evaluations/README.md) to assess agent behavior separately.
+Run the following checks after changes on a POSIX host with Python 3.11 or newer, `yaml` and `jsonschema`. The fingerprint tests use `fcntl.flock`. These checks verify package structure and executable helpers, including walkthrough validation. Use the [decision evaluations](tests/skill-suite/evaluations/README.md) to assess agent behavior separately.
 
 ```sh
 python3 scripts/validate_skill_suite.py --root . --check
 python3 -m unittest discover -s tests/skill-suite -p 'test_*.py' -v
 ```
 
-The suite includes walkthrough validation. For standards processor changes, also run its tests.
+The vector plot integration test needs the OMNeT++ Python environment with Matplotlib. If the suite skips it, run `python3 -m unittest discover -s tests/skill-suite -p 'test_plot_vector.py' -v` in that environment when changing the plotter.
+
+For standards processor changes, also run its tests.
 
 ```sh
 PYTHONPATH=python python3 -m unittest discover -s python/inet/standards -t python
@@ -23,7 +25,9 @@ PYTHONPATH=python python3 -m unittest discover -s python/inet/standards -t pytho
 
 For the optional IEEE checks, set `INET_STANDARDS_CORPUS` to the shared IEEE index and `INET_STANDARDS_PAGES` to its `documents/ieee80211-2024/pages` directory.
 
-Declare each skill's additional files under its `resources` in `.agents/skill-suite.yaml`, relative to the skill directory. The packager includes `SKILL.md` and generated metadata automatically.
+In `.agents/skill-suite.yaml`, declare skill-local files under `resources` relative to the skill directory. Use `deployment_files` for files elsewhere in the repository, with paths relative to its root. The packager includes `SKILL.md` and generated metadata automatically.
+
+List skills required in the same profile under `dependencies`. Use `routes_to` for optional handoffs named in backticks. A Markdown link to another skill requires a dependency.
 
 Validate an isolated profile outside the repository. Use a fresh output directory for each profile. The default profile exercises both platforms' specialist bindings.
 
@@ -35,4 +39,4 @@ python3 scripts/validate_skill_suite.py --root . --check \
   --deployment-root "$package_parent/deployment"
 ```
 
-Use `apply_patch` for hand-authored changes. Edit shared specialist definitions and skill metadata in `.agents/skill-suite.yaml`. Run `python3 scripts/validate_skill_suite.py --root . --write-metadata` to regenerate the platform files and [model catalog](MODELS.md). Keep package output outside active INET checkouts and skill copies.
+Use `apply_patch` for hand-authored changes. Edit shared specialist definitions and skill metadata in `.agents/skill-suite.yaml`. Run `python3 scripts/validate_skill_suite.py --root . --write-metadata` to regenerate skill YAML files, specialist TOML files and the [model catalog](MODELS.md). The validator checks the hand-authored limits in `.codex/config.toml` and `.antigravity/config.toml`. Keep package output outside active INET checkouts and skill copies.

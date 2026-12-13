@@ -36,6 +36,10 @@ RESULT_COUNT_RE = re.compile(r"(?:^|[:,(])\s*(\d+)\s+" + RESULT_PATTERN, re.I)
 OUTCOME_RE = re.compile(r"(?<!\S)" + RESULT_PATTERN + r"(?=\s|$|,)", re.I)
 SINGLE_RESULT_RE = re.compile(r"\bresult:\s*" + RESULT_PATTERN, re.I)
 CONSOLE_RESULT_RE = re.compile(r"\(1 (?:sequential|concurrent)\):\s*" + RESULT_PATTERN, re.I)
+EMPTY_SELECTION_RE = re.compile(
+    r"\bSelected (?:none of the validation tests|0 of \d+ (?:[\w-]+ tests|simulations)) for the changes\b",
+    re.IGNORECASE,
+)
 ZERO_PATTERNS = (
     re.compile(r"\bno tests? (?:selected|matched|found)\b", re.IGNORECASE),
     re.compile(r"\b0 tests?\b", re.IGNORECASE),
@@ -246,6 +250,9 @@ def normalize(
     clean = strip_ansi(text)
     counts = result_counts(clean)
     cases = parse_cases(clean, counts)
+    # Some map-based runners return without printing a task summary.
+    if cases is None and exit_code in (None, 0) and EMPTY_SELECTION_RE.search(clean):
+        cases = 0
     status = "NOT_RUN" if not_run_reason else classify_status(clean, runner, exit_code, cases, counts)
     if status == "NOT_RUN" and not_run_reason is None:
         not_run_reason = "zero cases executed by runner"
@@ -294,7 +301,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--build-mode")
     parser.add_argument("--selector")
     parser.add_argument("--configuration")
-    parser.add_argument("--run", type=int)
+    runs = parser.add_mutually_exclusive_group()
+    runs.add_argument("--run", type=lambda value: int(value) if value.isdecimal() else value,
+                      help="run number or iteration-variable filter")
+    runs.add_argument("--run-filter", dest="run", help="preserve a filter as text even if numeric")
     parser.add_argument("--seed", type=int)
     parser.add_argument("--exit-code", type=int)
     parser.add_argument("--artifact", action="append", default=[])

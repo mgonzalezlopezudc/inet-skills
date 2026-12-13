@@ -35,6 +35,8 @@ verification_results:
       - fingerprint-unexpected-pass.log
     opp_repl:
       - opp-repl-empty.log
+      - opp-repl-empty-validation.log
+      - opp-repl-empty-map.log
       - opp-repl-error.log
       - opp-repl-pass.log
       - opp-repl-single-fail.log
@@ -212,29 +214,7 @@ skills:
       short_description: Navigate IEEE 802.11 and 802.15.4 standards
       default_prompt: Use $ieee-standards to retrieve the relevant IEEE text. Verify the edition, clauses, objects, definitions, and cross-references. Cite the verified material.
     dependencies: []
-    required_tools: [inet_process_standards]
-    checkout_requirements:
-      required: []
-      optional: [standards]
-
-  ieee80211-standards:
-    metadata:
-      display_name: IEEE 802.11 Standards
-      short_description: Navigate IEEE 802.11 structure, definitions, and references
-      default_prompt: Use $ieee80211-standards to retrieve the relevant IEEE 802.11 text. Trace its cross-references. Verify the clauses, objects, and definitions. Cite the verified material.
-    dependencies: [ieee-standards]
-    required_tools: [inet_process_standards]
-    checkout_requirements:
-      required: []
-      optional: [standards]
-
-  etsi-its-standards:
-    metadata:
-      display_name: ETSI ITS Standards
-      short_description: Find ITS-G5 clauses, references and equation page locators
-      default_prompt: Use $etsi-its-standards to find the applicable ITS-G5 clauses and trace their references. Verify the edition and PDF page before citing the requirement.
-    dependencies: []
-    required_tools: [inet_process_standards]
+    required_tools: &standards_tools [inet_process_standards, python3, pdfinfo, pdftotext]
     checkout_requirements:
       required: []
       optional: [standards]
@@ -248,13 +228,36 @@ skills:
       - python/inet/standards/semantics.py
       - python/inet/standards/structure.py
 
+  ieee80211-standards:
+    metadata:
+      display_name: IEEE 802.11 Standards
+      short_description: Navigate IEEE 802.11 structure, definitions, and references
+      default_prompt: Use $ieee80211-standards to retrieve the relevant IEEE 802.11 text. Trace its cross-references. Verify the clauses, objects, and definitions. Cite the verified material.
+    dependencies: [ieee-standards]
+    required_tools: *standards_tools
+    checkout_requirements:
+      required: []
+      optional: [standards]
+
+  etsi-its-standards:
+    metadata:
+      display_name: ETSI ITS Standards
+      short_description: Find ITS-G5 clauses, references and equation page locators
+      default_prompt: Use $etsi-its-standards to find the applicable ITS-G5 clauses and trace their references. Verify the edition and PDF page before citing the requirement.
+    dependencies: []
+    required_tools: *standards_tools
+    checkout_requirements:
+      required: []
+      optional: [standards]
+    deployment_files: *standards_processor_files
+
   flexray-standards:
     metadata:
       display_name: FlexRay Standards
       short_description: Find FlexRay v3.0.1 clauses, figures and test cases
       default_prompt: Use $flexray-standards to find the FlexRay v3.0.1 requirements or conformance case and cite the source PDF page.
     dependencies: []
-    required_tools: [inet_process_standards]
+    required_tools: *standards_tools
     checkout_requirements:
       required: []
       optional: [standards]
@@ -294,10 +297,9 @@ skills:
       default_prompt: Use $inet-80211-regression-testing to design a deterministic regression test for this Wi-Fi behavior.
     dependencies:
       - ieee80211-standards
-      - inet-fingerprint-regression
       - inet-ned-ini-analysis
       - inet-regression-testing
-      - inet-unit-tests
+    routes_to: [inet-80211-packet-debugging]
     required_tools: [inet]
     checkout_requirements:
       required: []
@@ -330,6 +332,7 @@ skills:
       short_description: Coordinate delegated INET specialist work
       default_prompt: Use $inet-agent-orchestration to coordinate the independent evidence tasks and specialist handoffs required by this OMNeT++/INET task.
     dependencies: []
+    routes_to: [inet-architectural-requirements, inet-code-authoring, inet-code-review]
     deployment_files: [MODELS.md, .codex/config.toml, .antigravity/config.toml]
     required_tools: []
     checkout_requirements:
@@ -342,6 +345,7 @@ skills:
       short_description: Apply INET architecture and sealing rules
       default_prompt: Use $inet-architectural-requirements to evaluate this INET change against the applicable architecture, naming, and sealing requirements.
     dependencies: []
+    routes_to: [inet-code-review]
     required_tools: [python3]
     checkout_requirements:
       required: []
@@ -367,6 +371,7 @@ skills:
       short_description: Rebuild simple INET commit series
       default_prompt: Use $inet-branch-cleanup-simple to rebuild this tested, linear INET topic branch as a reviewable commit series.
     dependencies: [inet-opp-repl, inet-pull-request-authoring]
+    routes_to: [inet-branch-cleanup]
     required_tools: [git, opp_repl]
     checkout_requirements:
       required: []
@@ -435,6 +440,7 @@ skills:
       short_description: Implement and verify INET code changes
       default_prompt: Use $inet-code-authoring to establish the behavior and its owner, implement the change, and run focused verification.
     dependencies: [inet-code-review]
+    routes_to: [ieee-standards]
     required_tools: [git, rg]
     checkout_requirements:
       required: []
@@ -458,6 +464,7 @@ skills:
       short_description: Layered C++, OMNeT++, INET, and Wi-Fi review
       default_prompt: Use $inet-code-review for an independent review of the current INET diff. Report actionable findings with evidence.
     dependencies: []
+    routes_to: [ieee-standards, inet-fingerprint-regression, inet-ned-ini-analysis, inet-unit-tests]
     required_tools: [git, rg]
     checkout_requirements:
       required: []
@@ -475,16 +482,17 @@ skills:
       optional: []
 
   inet-fingerprint-regression:
+    resources:
+      - scripts/select_update.py
     metadata:
       display_name: INET Fingerprint Regression
       short_description: Diagnose fingerprint regressions
       default_prompt: Use $inet-fingerprint-regression to diagnose this fingerprint change. Determine whether the change is expected.
     dependencies: []
     required_tools: [python3, opp_run_fingerprint_tests]
-    optional_tools: [opp_update_fingerprint_test_results]
     checkout_requirements:
       required: [tests/fingerprint/store.json]
-      optional: []
+      optional: [inet.opp]
 
   inet-lldb-debugging:
     metadata:
@@ -492,6 +500,7 @@ skills:
       short_description: Debug INET simulations at C++ source level
       default_prompt: Use $inet-lldb-debugging to reproduce this INET runtime failure. Inspect the relevant C++ state.
     dependencies: [inet-build-debug-modes, inet-simulation-run]
+    routes_to: [inet-80211-packet-debugging, inet-packet-tag-debugging]
     required_tools: [lldb]
     checkout_requirements:
       required: [Makefile]
@@ -545,6 +554,7 @@ skills:
       short_description: Analyze INET packet captures
       default_prompt: Use $inet-pcap-tshark-analysis to record or inspect this INET packet exchange. Correlate the relevant capture points.
     dependencies: [inet-cmdenv-log-analysis]
+    routes_to: [inet-80211-walkthrough-writer]
     required_tools: [capinfos, tshark]
     checkout_requirements:
       required: []
@@ -556,6 +566,7 @@ skills:
       short_description: Run focused INET protocol suites
       default_prompt: Use $inet-protocol-tests to run the selected protocol tests with a matching INET build. Diagnose any unexpected outcomes.
     dependencies: []
+    routes_to: [inet-regression-testing]
     required_tools: [opp_run_protocol_tests, opp_test, opp_makemake, make]
     checkout_requirements:
       required: [tests/protocol]
@@ -582,13 +593,9 @@ skills:
       - inet-simulation-run
       - inet-unit-tests
     routes_to:
-      - inet-cmdenv-log-analysis
-      - inet-lldb-debugging
-      - inet-ned-ini-analysis
-      - inet-packet-tag-debugging
-      - inet-pcap-tshark-analysis
+      - inet-80211-regression-testing
       - inet-protocol-tests
-      - omnetpp-eventlog-analysis
+      - inet-pull-request-authoring
       - omnetpp-result-analysis
       - omnetpp-result-plotting
     required_tools: []
@@ -602,6 +609,7 @@ skills:
       short_description: Run reproducible INET simulations
       default_prompt: Use $inet-simulation-run to run this simulation reproducibly. Diagnose any initialization or runtime failure.
     dependencies: [inet-build-debug-modes]
+    routes_to: [inet-lldb-debugging]
     required_tools: [inet]
     checkout_requirements:
       required: [Makefile]
@@ -655,6 +663,7 @@ skills:
       short_description: Audit test assertions against protocol requirements
       default_prompt: Use $inet-test-conformance-audit to assess the pinned tests against the applicable standard. Report assertion verdicts under each fixture and assess the correctness and usefulness of assertions outside the standard.
     dependencies: [ieee-standards, inet-agent-orchestration, inet-ned-ini-analysis]
+    routes_to: [inet-code-review, inet-regression-testing]
     required_tools: [git, python3]
     checkout_requirements:
       required: []

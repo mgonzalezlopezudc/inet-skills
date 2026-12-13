@@ -20,11 +20,11 @@ For undecoded frames, compare the selected dump protocol with the file's encapsu
 
 Use a decoded field export and test its match count. Keep the display filter and capture point in the failure message. A zero count means only that no matching decoded frame exists in that capture.
 
-When writing a filtered capture, preserve the original and validate the derived file before using it as evidence:
+Set `FILTER` to the display filter and `FILTERED` to a new output path. Preserve the original and validate the derived file before using it as evidence.
 
 ```sh
-tshark -n -r "$PCAP" -Y "$FILTER" -w "$FILTERED"
-capinfos -c "$FILTERED"
+tshark -n -r "$PCAP" -Y "${FILTER:?}" -w "${FILTERED:?}" &&
+  capinfos -c "$FILTERED"
 ```
 
 ## Walkthrough Tables for IEEE 802.11 Examples

@@ -23,10 +23,10 @@ Pin the source SHAs or retained result sets. Match configuration, run, seed, sim
 
 ## Result facts
 
-Pass `--result-file "$result_json"` with a fresh path for each run. `--result-file -` can mix JSON and progress text on stdout. A setup error can exit before writing the JSON, so retain the log and exit status separately. Record the baseline and map revisions with these artifacts.
+For suite runners that support it, pass `--result-file "$result_json"` with a fresh path for each run. `--result-file -` can mix JSON and progress text on stdout. A setup error can exit before writing the JSON, so retain the log and exit status separately. Record the baseline and map revisions with these artifacts.
 
 Some tests expect `FAIL` or `ERROR`. Record observed and expected outcomes and confirm the failure cause. `KEEP`, `INSERT` and `UPDATE` describe store operations. Follow the [baseline procedure](../../references/command-execution.md#compare-and-update-baselines) for replacements.
 
 For a machine-readable handoff, [normalize the console log](../../references/command-execution.md#normalize-a-test-run) with runner `opp_repl`. For grouped runs, `cases_executed` counts outer tasks excluding skips and cancellations. Report individual ingredient checks separately when needed.
 
-Use `inet-fingerprint-regression` for trajectory changes and the result-analysis skills for scalar and vector comparisons.
+Use `inet-fingerprint-regression` for trajectory changes. The `results` profile provides `omnetpp-result-analysis` and `omnetpp-result-plotting` for scalar and vector comparisons.

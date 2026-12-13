@@ -1,6 +1,6 @@
 # Rebase execution log
 
-Keep a resumable execution log in `ai-logs/executions/`. Link separate initial analysis when the comparison is lengthy.
+Follow the [history log placement guidance](../../../references/command-execution.md#history-execution-logs).
 
 ## Plan and current state
 

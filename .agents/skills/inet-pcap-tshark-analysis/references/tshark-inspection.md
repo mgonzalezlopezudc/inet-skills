@@ -4,11 +4,13 @@
 tshark -n -q -r "$PCAP" -z io,phs
 ```
 
+If `capinfos` reads the capture but TShark reports a path permission error, try a single-pass decode through standard input with `tshark -n -r - -c 10 < "$PCAP"`. For two-pass analysis use a readable, seekable copy.
+
 Use `-Y` for offline display filters and `-V -x` for selected full decodes. When combined with `-Y`, `-c` caps input packets read, including packets filtered out. [TShark manual](https://www.wireshark.org/docs/man-pages/tshark.html)
 
 ## Export a packet timeline
 
-Start with fields that identify the packet and observation point:
+Set `FILTER` to a display filter such as `tcp` or `wlan`. Include fields that identify the packet and observation point.
 
 ```sh
 tshark \
@@ -50,12 +52,18 @@ When the exact timestamp formatting differs, search a small surrounding interval
 
 ## Analyze TCP exchanges
 
-Use stream identifiers to scope analysis:
+First list conversations and the stream numbers present in this capture.
 
 ```sh
 tshark -n -q -r "$PCAP" -z conv,tcp
-tshark -n -r "$PCAP" -Y 'tcp' -T fields -e tcp.stream
-tshark -n -r "$PCAP" -Y "tcp.stream == $STREAM"
+tshark -n -r "$PCAP" -Y 'tcp' -T fields -e tcp.stream \
+  -e ip.src -e ipv6.src -e tcp.srcport -e ip.dst -e ipv6.dst -e tcp.dstport
+```
+
+Set `STREAM` to the number of the relevant stream. If the list is empty, check the capture point and decoding before continuing.
+
+```sh
+tshark -n -r "$PCAP" -Y "tcp.stream == ${STREAM:?}"
 ```
 
 For retransmission diagnosis, export timestamps, endpoints, raw sequence/ACK numbers, `tcp.len`, flags, and the relevant `tcp.analysis.*` fields. Attribute `tcp.analysis.*` to the dissector's heuristics.
@@ -63,7 +71,7 @@ For retransmission diagnosis, export timestamps, endpoints, raw sequence/ACK num
 Use stream following only when payload reconstruction matters:
 
 ```sh
-tshark -n -q -r "$PCAP" -z "follow,tcp,ascii,$STREAM"
+tshark -n -q -r "$PCAP" -z "follow,tcp,ascii,${STREAM:?}"
 ```
 
 ## Diagnose missing fields

@@ -10,6 +10,9 @@ SPEC = importlib.util.spec_from_file_location("validate_walkthrough", SCRIPT)
 assert SPEC and SPEC.loader
 validator = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(validator)
+HEADER = ("| Claim | Status | Script-generated evidence | Runs/seeds | Scope or gap |\n"
+          "|---|---|---|---|---|\n")
+CLAIM = "| Delay | `PASS` | Delay plot | Run 0 | This seed only |\n"
 
 
 class AnalysisPresentationValidationTest(unittest.TestCase):
@@ -37,22 +40,40 @@ class AnalysisPresentationValidationTest(unittest.TestCase):
         text = (
             "- PCAP: `NOT RUN`\n"
             "## [author] Evidence status\n"
-            "| Claim | Status |\n|---|---|\n| Delay | `PASS` |\n"
+            f"{HEADER}{CLAIM}"
             "## [author] Reproduction\n```sh\nrun_tests\n```\n"
             "## [author] Scalar and vector analysis\nDelay fell.\n"
             "## [author] PCAP statistics\nNo retries.\n"
             "## [author] Frame exchange analysis\nACK followed DATA.\n"
+            "<!-- BEGIN GENERATED: frames -->\n![Timeline](frames.svg)\n<!-- END GENERATED: frames -->\n"
             "## [author] Cross-layer findings and verdict\nThe trace supports the claim.\n"
         )
         self.assertEqual([], validator.validate_evidence_sections(text))
-        for value in ("`PASS`", "Delay fell.", "No retries.", "ACK followed DATA.",
+        for value in ("`PASS`", "Delay fell.", "No retries.", "ACK followed DATA.", "![Timeline](frames.svg)",
                       "The trace supports the claim.", "```sh\nrun_tests\n```"):
             with self.subTest(value=value):
                 self.assertTrue(validator.validate_evidence_sections(text.replace(value, "")))
+        table = "| Time | Frame |\n|---|---|\n| 1 | ACK |"
+        self.assertEqual([], validator.validate_evidence_sections(text.replace("![Timeline](frames.svg)", table)))
+        for replacement in ("No plot: see above", "Frame exchange", "| Time | Frame |\n|---|---|"):
+            self.assertTrue(validator.validate_evidence_sections(text.replace("![Timeline](frames.svg)", replacement)))
 
     def test_reversed_session_markers_are_reported(self):
         text = "<!-- END SCRIPT RESULTS SESSIONS -->\n<!-- BEGIN SCRIPT RESULTS SESSIONS -->"
         self.assertIn("ends before", validator.validate_session_ledger(text)[0])
+
+    def test_ledger_keeps_author_outside_script_block(self):
+        text = validator.TEMPLATE.read_text()
+        self.assertEqual([], validator.validate_session_ledger(text))
+        end = validator.SCRIPT_SESSIONS_END
+        author = "`[author]` results sessions: `NOT RECORDED`."
+        for invalid in (
+            text.replace(f"{end}\n\n{author}", f"{author}\n{end}"),
+            text.replace("`[script]` results sessions:", ""),
+            text.replace("# Walkthrough:", "# Walkthrough\n\nIntro:"),
+            text + "\n" + author, text + "\n" + end,
+        ):
+            self.assertTrue(validator.validate_session_ledger(invalid))
 
     def test_section_body_accepts_formatted_heading(self):
         text = (
@@ -63,20 +84,35 @@ class AnalysisPresentationValidationTest(unittest.TestCase):
             "Body.", validator.section_body(text, "Scalar and vector analysis")
         )
 
+    def test_template_sections_are_unique_and_author_owned(self):
+        text = validator.TEMPLATE.read_text()
+        heading = "## [author] Scenario description"
+        self.assertIn(heading, text)
+        self.assertEqual([], validator.validate_required_sections(text))
+        for replacement in ("", "#" + heading, heading.replace("author", "script"), heading + "\n" + heading):
+            self.assertTrue(validator.validate_required_sections(text.replace(heading, replacement)))
+        generated = "## [script] Results\nData"
+        self.assertIn("Data", validator.section_body(heading + "\n" + generated, "Scenario description"))
+
     def test_detects_compact_table(self):
         self.assertTrue(validator.has_markdown_table(
             "| Configuration | Metric |\n|---|---:|\n| A | 1 |\n"
         ))
 
     def test_claims_require_status_in_every_data_row(self):
-        header = "`PASS`\n| Claim | Status |\n|---|---|\n"
-        self.assertFalse(validator.has_markdown_table(header))
-        self.assertFalse(validator.has_markdown_table(header + "| | |\n"))
-        for rows in ("", "| | `PASS` |", "| Delay | |", "| Delay | `PASS` |\n| Loss | unknown |"):
+        self.assertFalse(validator.has_markdown_table(HEADER))
+        self.assertFalse(validator.has_markdown_table(HEADER + "| | | | | |\n"))
+        for rows in ("", "| Delay | `PASS` |", CLAIM + CLAIM.replace("`PASS`", "unknown")):
             with self.subTest(rows=rows):
-                self.assertTrue(validator.validate_claims(header + rows))
+                self.assertTrue(validator.validate_claims(HEADER + rows))
         self.assertEqual([], validator.validate_claims(
-            header + "| Delay | `PASS` |\n| A \\| B | `NOT RUN` |"))
+            HEADER + CLAIM + "| A \\| B | `NOT RUN` | Unavailable | None | Missing build |"))
+
+    def test_claims_require_evidence_scope_and_runs(self):
+        self.assertTrue(validator.validate_claims("| Claim | Status |\n|---|---|\n| Delay | `PASS` |"))
+        for field in ("Delay", "`PASS`", "Delay plot", "Run 0", "This seed only"):
+            with self.subTest(field=field):
+                self.assertTrue(validator.validate_claims(HEADER + CLAIM.replace(f"| {field} |", "| |")))
 
     def test_accepts_plot_or_plain_no_plot_rationale(self):
         self.assertTrue(validator.has_plot_or_rationale(

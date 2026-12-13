@@ -40,7 +40,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--start-time", type=float, help="Window start in seconds")
     parser.add_argument("--end-time", type=float, help="Window end in seconds (exclusive)")
     parser.add_argument("--title")
-    parser.add_argument("--ylabel")
+    parser.add_argument("--ylabel", help="Override the result name and returned unit")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--max-series",
@@ -131,10 +131,11 @@ def main() -> None:
     ]
     print(vectors[inventory_columns].drop_duplicates().to_string(index=False))
 
-    if "unit" in vectors.columns:
-        units = set(vectors["unit"].dropna().astype(str))
-        if len(units) > 1:
-            raise RuntimeError(f"Query matched incompatible units: {sorted(units)}")
+    units = set(vectors["unit"].fillna("").astype(str)) if "unit" in vectors.columns else {""}
+    if len(units) > 1:
+        raise RuntimeError(f"Query matched incompatible units: {sorted(units)}")
+    unit = units.pop()
+    name = names.pop()
 
     figure, axis = plt.subplots(figsize=(10, 5))
     downsampled = False
@@ -164,16 +165,16 @@ def main() -> None:
         downsampled |= len(display_times) < len(times)
         label = f"{row['module']} — {row['runID']}"
 
-        if arguments.kind == "line":
-            axis.plot(display_times, display_values, label=label)
-        elif arguments.kind == "step":
-            axis.step(display_times, display_values, where="post", label=label)
-        else:
+        if arguments.kind == "scatter" or len(display_times) == 1:
             axis.scatter(display_times, display_values, s=8, label=label)
+        elif arguments.kind == "line":
+            axis.plot(display_times, display_values, label=label)
+        else:
+            axis.step(display_times, display_values, where="post", label=label)
 
     axis.set_xlabel("Simulation time [s]")
-    axis.set_ylabel(arguments.ylabel or str(vectors.iloc[0]["name"]))
-    axis.set_title(arguments.title or str(vectors.iloc[0]["name"]))
+    axis.set_ylabel(arguments.ylabel or (f"{name} [{unit}]" if unit else name))
+    axis.set_title(arguments.title or name)
     axis.grid(True, alpha=0.3)
     if bounded_step:
         axis.set_xlim(arguments.start_time, arguments.end_time)

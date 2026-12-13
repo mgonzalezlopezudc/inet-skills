@@ -1,6 +1,6 @@
 # Cleanup execution log
 
-Keep a resumable execution log in `ai-logs/executions/`. Put lengthy initial diff analysis in a linked file when needed.
+Follow the [history log placement guidance](../../../references/command-execution.md#history-execution-logs).
 
 - Record the pinned base and topic, working branch, approved plan, and test scope. Map every original diff region to a change group and its output commits. Retain the old mapping when an approved revision supersedes it.
 - Update the coverage ledger after each output commit. Record the remaining regions, open temporary detours with their closing commits, and any approved baseline exception.

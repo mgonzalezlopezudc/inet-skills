@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,6 +25,13 @@ PACKAGE_SPEC.loader.exec_module(PACKAGER)
 
 
 class SkillSuiteValidatorTest(unittest.TestCase):
+    def test_metadata_writes_require_unambiguous_mode(self):
+        for flags in (["--check", "--write-metadata"], ["--write"]):
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as directory:
+                result = subprocess.run([sys.executable, SCRIPT, "--root", directory, *flags],
+                                        capture_output=True, text=True)
+                self.assertEqual(2, result.returncode, result.stderr)
+
     def project_from_fixture(self, temporary: Path, name: str) -> Path:
         project = temporary / "project"
         destination = project / "doc" / "project"
@@ -45,6 +54,15 @@ class SkillSuiteValidatorTest(unittest.TestCase):
 
     def test_repository_suite_is_valid(self) -> None:
         self.assertEqual(0, VALIDATOR.main(["--root", str(ROOT), "--check"]))
+
+    def test_optional_routes_match_named_skills(self):
+        skills = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")["skills"]
+        for name, spec in skills.items():
+            folder = ROOT / ".agents/skills" / name
+            references = {target for path in folder.rglob("*.md")
+                          for target in re.findall(r"`([a-z0-9-]+)`", path.read_text())}
+            optional = (references & skills.keys()) - {name} - set(spec["dependencies"])
+            self.assertCountEqual(optional, spec.get("routes_to", []), name)
 
     def test_fixture_contracts_reject_conflicts_and_malformed_lists(self):
         manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
@@ -233,6 +251,32 @@ class SkillSuiteValidatorTest(unittest.TestCase):
                         self.assertTrue(set(manifest["specialists"][role]["dependencies"]) <= set(skills))
                     if roles:
                         self.assertNotIn("trust_level", (output / platform / "config.toml").read_text())
+
+    def test_packaged_standards_status_examples_work_without_installation(self):
+        manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "deployment"
+            _, errors = PACKAGER.package_profile(
+                root=ROOT, profile_name="wifi", output=output, project_root=None)
+            self.assertEqual([], errors)
+            tools = Path(directory) / "tools"
+            tools.mkdir()
+            (tools / "python3").symlink_to(sys.executable)
+            env = dict(PATH=str(tools), standards_root=directory, pdf="80211-2024.pdf",
+                       corpus=str(Path(directory) / "missing"))
+            for name in ("ieee-standards", "flexray-standards", "etsi-its-standards"):
+                with self.subTest(skill=name):
+                    skill = (output / ".agents/skills" / name / "SKILL.md").read_text()
+                    command = next(block for block in re.findall(r"^```(?:ba)?sh\n(.*?)^```", skill, re.M | re.S)
+                                   if "inet_process_standards status" in block)
+                    result = subprocess.run([shutil.which("bash"), "-euc", command], env=env,
+                                            cwd=output, capture_output=True, text=True)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertIn("corpus=missing", result.stdout)
+                    self.assertIn("source_error", result.stdout)
+            validation = VALIDATOR.Validation()
+            VALIDATOR.validate_deployment_artifacts(output, validation, manifest, root=ROOT)
+            self.assertEqual([], validation.errors)
 
     def test_deployment_rejects_missing_role_dependency(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

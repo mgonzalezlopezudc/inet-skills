@@ -6,7 +6,7 @@ Ingress/egress meaning depends on the packet signal observed at that module. Ins
 
 ## Add a recorder with command-line overrides
 
-This example adds recorder 0 to a node with no active recorder. On a node that already records, reuse an existing recorder or add an index and set `numPcapRecorders` to include it.
+Set `ini`, `CONFIG` and `RUN` to the INI file, configuration and run number. This example adds recorder 0 to a node with no active recorder. On a node that already records, reuse an existing recorder or add an index and set `numPcapRecorders` to include it.
 
 ```sh
 NODE='*.host[0]'

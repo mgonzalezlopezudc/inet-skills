@@ -100,6 +100,17 @@ class VerificationNormalizerTest(unittest.TestCase):
         self.assertEqual("NOT_RUN", result["status"])
         self.assertEqual(0, result["cases_executed"])
 
+    def test_empty_map_selection_without_task_summary(self) -> None:
+        for fixture in ("opp-repl-empty-validation.log", "opp-repl-empty-map.log"):
+            result = self.normalize(fixture, "opp_repl", 0)
+            self.assertEqual(("NOT_RUN", 0), (result["status"], result["cases_executed"]))
+            self.assertEqual("ERROR", self.normalize(fixture, "opp_repl", 1)["status"])
+        message = "Selected 0 of 5 simulations for the changes worktree\n"
+        result = self.normalize_text(message, "fingerprint", 0)
+        self.assertEqual(("NOT_RUN", 0), (result["status"], result["cases_executed"]))
+        result = self.normalize_text(message + "Tested cases (1 sequential): PASS", "opp_repl", 0)
+        self.assertEqual(("PASS", 1), (result["status"], result["cases_executed"]))
+
     def test_malformed_output_is_inconclusive(self) -> None:
         result = self.normalize("malformed-output.log", "unit", 0)
         self.assertEqual("INCONCLUSIVE", result["status"])
@@ -279,6 +290,7 @@ class VerificationNormalizerTest(unittest.TestCase):
             ("Fingerprint update result: KEEP", 0, "PASS", False),
             ("Fingerprint update summary: 2 TOTAL, 1 UPDATE, 1 ERROR", 1, "ERROR", True),
             ("Fingerprint update summary: 1 INSERT", 1, "ERROR", True),
+            ("Updated update fingerprint (1 sequential): INSERT (unexpected)", 0, "INCONCLUSIVE", True),
             ("Fingerprint update summary: 1 UPDATE\nTest results equals to expected results", 0, "INCONCLUSIVE", True),
         ):
             with self.subTest(summary=summary):
@@ -296,6 +308,21 @@ class VerificationNormalizerTest(unittest.TestCase):
             for flags, value in [([], False), (["--changed-result-observed", "unknown"], None)]:
                 self.assertEqual(0, NORMALIZER.main(args + flags))
                 self.assertIs(value, json.loads(path.read_text())["changed_result"]["observed"])
+
+    def test_fingerprint_update_cli_preserves_run_type(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "update.log"
+            log.write_text("Updated update fingerprint (1 sequential): UPDATE (unexpected) in 0.001\n")
+            output = Path(directory) / "result.json"
+            args = ["--runner", "fingerprint", "--input", str(log), "--command", "update",
+                    "--working-directory", directory, "--exit-code", "0", "--output", str(output)]
+            for flag, value, expected in (("--run", "0", 0), ("--run-filter", "0", "0"),
+                                          ("--run", "$distance==200", "$distance==200")):
+                self.assertEqual(0, NORMALIZER.main(args + [flag, value]))
+                result = json.loads(output.read_text())
+                self.assertEqual(expected, result["run"])
+                self.assertEqual("INCONCLUSIVE", result["status"])
+                self.assertTrue(result["changed_result"]["observed"])
 
     def test_cli_default_schema_path(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -35,12 +35,12 @@ Place the ledger immediately below the title:
 
 ## Required content
 
-Keep the canonical headings used by the template, but keep sections short.
+Use each level-2 author heading from the template once. Keep sections short.
 
 - **Primer:** Explain the problem, roles, decisive frames/state, and expected exchange in plain language.
 - **Scenario:** State topology, traffic, causal configuration difference, and why the setup exposes the feature. Link only relevant NED/INI files.
 - **Standards/model boundary:** Cite exact IEEE material for normative claims. Separate the standard, INET abstraction, requested configuration, and observed behavior.
-- **Evidence status:** List each central claim, status, authoritative script-generated output, run/seed scope, and gap.
+- **Evidence status:** Populate all five template columns for each claim. For unexecuted checks, use `NOT RUN`, identify unavailable evidence and runs explicitly, and explain the gap.
 - **Configuration matrix:** Show only the control/treatment delta and material confounders.
 - **Invariants/diagnostics:** Give an observable check, failure symptom, and first focused diagnostic.
 - **Reproduction:** Give the repository working directory and exact analyzer commands/session. Include direct simulation commands only when they were actually used for diagnosis.

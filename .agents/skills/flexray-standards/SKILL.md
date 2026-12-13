@@ -21,7 +21,7 @@ sources=(--standards-dir "$standards_root" --output "$corpus"
 ./bin/inet_process_standards status "${sources[@]}"
 ```
 
-Reuse a ready index with all three documents marked `fresh`. When the index needs rebuilding and all PDFs are available, run `./bin/inet_process_standards build "${sources[@]}"` in the same shell. A build replaces the index.
+Reuse the index when it reports `corpus=ready`, `extractor=fresh` and all three documents are `fresh`. When the index needs rebuilding and all PDFs are available, run `./bin/inet_process_standards build "${sources[@]}"` in the same shell. A build replaces the index.
 
 ```sh
 ./bin/inet_process_standards get clause 9.3.6 --children --json --document flexray-epl-3.0.1 --output "$corpus"

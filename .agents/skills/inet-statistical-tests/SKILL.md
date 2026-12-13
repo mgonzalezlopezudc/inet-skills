@@ -26,6 +26,12 @@ scope=(--load ./inet.opp -p inet -m "$mode" -w "$directory_regex" -i "$ini_regex
 opp_run_statistical_tests "${scope[@]}" --dry-run --no-build
 ```
 
+After confirming the preview, execute the same selection in that shell.
+
+```bash
+opp_run_statistical_tests "${scope[@]}"
+```
+
 The current `inet.opp` pins statistical tests to run 0. In runners that pass the fixed run directly, it takes precedence over `-r`. Check the actual run numbers before making claims about other runs.
 
 ## Diagnose failures
