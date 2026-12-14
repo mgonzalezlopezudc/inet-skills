@@ -92,6 +92,21 @@ def generated_metadata_paths(root: Path, manifest: dict, skill: str) -> list[Pat
 
 
 PLATFORMS = ("codex", "antigravity")
+ANTIGRAVITY_EFFORTS = frozenset({"low", "medium", "high", "xhigh"})
+# Offline snapshot of the Codex runner's model and effort choices.
+CODEX_LUNA_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
+CODEX_STANDARD_EFFORTS = CODEX_LUNA_EFFORTS | {"ultra"}
+CODEX_MODEL_EFFORTS = {
+    "gpt-6.3-astra": CODEX_STANDARD_EFFORTS | {"persistent"},
+    "gpt-6.2-sol": CODEX_STANDARD_EFFORTS,
+    "gpt-6.2-astra": CODEX_STANDARD_EFFORTS,
+    "gpt-6.1-terra": CODEX_STANDARD_EFFORTS,
+    "gpt-6.1-sol": CODEX_STANDARD_EFFORTS,
+    "gpt-6-astra": CODEX_STANDARD_EFFORTS,
+    "gpt-6-sol": CODEX_STANDARD_EFFORTS,
+    "gpt-6-luna": CODEX_LUNA_EFFORTS,
+    "gpt-5.6-luna": CODEX_LUNA_EFFORTS,
+}
 
 
 def specialist_files(manifest: dict, skills: set[str]) -> set[Path]:
@@ -126,6 +141,8 @@ def render_models(roles: dict) -> str:
         "# Specialist defaults",
         "",
         "<!-- Generated from .agents/skill-suite.yaml by --write-metadata -->",
+        "These defaults apply to specialists. The parent model is selected independently.",
+        "",
         "Packages include a specialist when orchestration and its required skills are present. "
         "See [platform bindings](.agents/skills/inet-agent-orchestration/references/platform-bindings.md) "
         "for runner selection and fallback.",
@@ -148,7 +165,12 @@ def validate_agent_limits(path: Path, validation: Validation) -> None:
     if not isinstance(agents, dict):
         validation.error(f"{path} requires an [agents] table")
         return
-    for key in ("max_threads", "max_depth", "job_max_runtime_seconds"):
+    concurrency = "max_threads"
+    if path.parent.name == ".codex":
+        concurrency = "max_concurrent_threads_per_session"
+        if "max_threads" in agents:
+            validation.error(f"{path}: replace agents.max_threads with agents.{concurrency}")
+    for key in (concurrency, "max_depth", "job_max_runtime_seconds"):
         value = agents.get(key)
         if type(value) is not int or value < 1:
             validation.error(f"{path}: agents.{key} must be a positive integer")
@@ -181,6 +203,18 @@ def validate_specialists(root: Path, manifest: dict, validation: Validation, *, 
         for platform in PLATFORMS:
             path = root / f".{platform}/agents/{name}.toml"
             try:
+                binding = spec[platform]
+                if not isinstance(binding, dict):
+                    raise ValueError("binding must be a mapping")
+                model = binding.get("model")
+                effort = binding.get("effort")
+                if not isinstance(model, str) or not model.strip():
+                    raise ValueError("invalid model")
+                if platform == "codex" and model not in CODEX_MODEL_EFFORTS:
+                    raise ValueError(f"unknown Codex model {model!r}")
+                efforts = CODEX_MODEL_EFFORTS[model] if platform == "codex" else ANTIGRAVITY_EFFORTS
+                if not isinstance(effort, str) or effort not in efforts:
+                    raise ValueError(f"invalid effort {effort!r} for {model}")
                 content = render_specialist(name, spec, platform)
                 parsed = tomllib.loads(content)
                 for field in ("description", "developer_instructions", "model", "model_reasoning_effort", "sandbox_mode"):

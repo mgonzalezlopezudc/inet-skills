@@ -257,6 +257,94 @@ class SkillCommandsTest(unittest.TestCase):
             self.assertEqual(main, git("rev-parse", "copy^"))
             self.assertEqual(git("rev-parse", "topic^{tree}"), git("rev-parse", "copy^{tree}"))
 
+    def test_audit_checks_declared_reviewer_requirements(self):
+        renderer = SKILLS / "inet-test-conformance-audit/scripts/render_audit.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "records").mkdir()
+            manifest = {"revision": "a" * 40, "scope": "fixture", "tests": ["A.test", "B.test"]}
+            required = {"model": "gpt-6.2-sol", "effort": "high", "fresh_context": True}
+            check = dict.fromkeys(("source", "assertion", "fixture", "requirement", "evidence", "reason"), "x")
+            check["verdict"] = "Correct"
+
+            def render(reviewer, *flags):
+                (root / "audit.json").write_text(json.dumps(manifest))
+                for test, actual in zip(manifest["tests"], [dict(required, context_id="one"), reviewer]):
+                    record = dict(test=test, revision=manifest["revision"], reviewer=actual, checks=[check])
+                    (root / f"records/{test}.json").write_text(json.dumps(record))
+                return subprocess.run([sys.executable, renderer, root, *flags], text=True, capture_output=True)
+
+            self.assertEqual(0, render("unknown", "--strict").returncode)
+            manifest["reviewer_requirements"] = required
+            second = dict(required, context_id="two")
+            self.assertEqual(0, render(second, "--strict").returncode)
+            for actual, diagnostic in (
+                ("unknown", "requires model"),
+                (dict(second, model="gpt-6.1-terra"), "requires model"),
+                (dict(second, effort="medium"), "requires effort"),
+                (dict(second, fresh_context=False), "requires fresh_context"),
+                (required, "lacks a context_id"),
+                (dict(second, context_id="unverified"), "lacks a context_id"),
+                (dict(second, context_id=" UNKNOWN "), "lacks a context_id"),
+                (dict(second, context_id="one"), "shares a context_id"),
+            ):
+                with self.subTest(actual=actual):
+                    result = render(actual, "--strict")
+                    self.assertEqual(1, result.returncode)
+                    self.assertIn("B.test " + diagnostic, result.stderr)
+            self.assertEqual(0, render("unknown", "--require-complete").returncode)
+            self.assertIn("B.test requires model", (root / "report.md").read_text())
+            manifest["reviewer_requirements"] = {"effort": "high"}
+            self.assertEqual(0, render({"effort": "high"}, "--strict").returncode)
+            for malformed in ({"effrot": "high"}, {"fresh_context": 1}, {"model": "unknown"},
+                              {"speed": " Unverified "}, {"effort": "UNKNOWN"}, {}):
+                manifest["reviewer_requirements"] = malformed
+                self.assertIn("invalid reviewer", render(second, "--strict").stderr)
+
+    def test_audit_runner_snapshot_and_speed(self):
+        renderer = SKILLS / "inet-test-conformance-audit/scripts/render_audit.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "records").mkdir()
+            manifest = {"revision": "a" * 40, "scope": "fixture", "tests": ["A.test"]}
+            check = dict.fromkeys(("source", "assertion", "fixture", "requirement", "evidence", "reason"), "x")
+            check["verdict"] = "Correct"
+
+            def render(reviewer):
+                (root / "audit.json").write_text(json.dumps(manifest))
+                record = dict(test="A.test", revision=manifest["revision"], reviewer=reviewer, checks=[check])
+                (root / "records/A.test.json").write_text(json.dumps(record))
+                return subprocess.run([sys.executable, renderer, root, "--strict"], text=True, capture_output=True)
+
+            pair = {"model": "gpt-6.2-sol", "effort": "persistent"}
+            manifest["reviewer_requirements"] = pair
+            self.assertEqual(0, render(pair).returncode)
+            self.assertIn("compatibility is unverified", (root / "report.md").read_text())
+            manifest["model_efforts"] = {"gpt-6.2-sol": ["high"], "gpt-6.3-astra": ["persistent"]}
+            result = render(pair)
+            self.assertEqual(1, result.returncode)
+            self.assertIn("No model in the runner snapshot", result.stderr)
+            self.assertIn("unsupported by the runner snapshot", result.stderr)
+            del manifest["reviewer_requirements"]
+            self.assertIn("unsupported by the runner snapshot", render(pair).stderr)
+            self.assertIn("A.test recorded", (root / "report.md").read_text())
+            self.assertIn("lacks model or effort", render("legacy").stderr)
+            self.assertIn("lacks model or effort", render(dict(pair, effort="unverified")).stderr)
+            high = dict(pair, effort="high")
+            manifest["reviewer_requirements"] = {"effort": "high"}
+            self.assertEqual(0, render(dict(high, speed="unverified")).returncode)
+            manifest["reviewer_requirements"] = {"speed": "standard"}
+            for actual in (high, dict(high, speed="unverified"), dict(high, speed="fast")):
+                self.assertIn("requires speed=standard", render(actual).stderr)
+            self.assertEqual(0, render(dict(high, speed="standard")).returncode)
+            manifest["model_efforts"] = {"historical": ["custom"]}
+            self.assertEqual(0, render(dict(model="historical", effort="custom", speed="standard")).returncode)
+            for malformed in ({}, {"x": []}, {"x": "high"}, {"x": [None]},
+                              {"unknown": ["unknown"]}, {" Unverified ": ["high"]},
+                              {"x": ["high", " UNKNOWN "]}, {"x": ["unverified"]}):
+                manifest["model_efforts"] = malformed
+                self.assertIn("model_efforts", render(high).stderr)
+
     def test_strict_audit_requires_outside_scope_assessments(self):
         renderer = SKILLS / "inet-test-conformance-audit/scripts/render_audit.py"
         with tempfile.TemporaryDirectory() as directory:

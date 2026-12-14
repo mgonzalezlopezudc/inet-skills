@@ -103,11 +103,11 @@ specialists:
 
   inet-reviewer:
     dependencies: [inet-project-guidance, inet-code-review, inet-architectural-requirements, ieee-standards]
-    codex: {model: gpt-6.2-sol, effort: high}
+    codex: {model: gpt-6.3-astra, effort: medium}
     antigravity: {model: gemini-4-argon, effort: high}
     sandbox_mode: workspace-write
     nickname_candidates: ["Auditor","Verifier","Custodian"]
-    description: "Independent read-only reviewer for INET implementation plans, patches, and formal architecture, naming, and sealing audits."
+    description: "Independent reviewer for INET plans, patches, and architecture, naming, and sealing audits. Writes are limited by instruction to verification artifacts."
     developer_instructions: |
       Review the exact assigned revision independently. Keep source, configuration, tests, baselines, ledgers and seals read-only. Focused checks may produce build, test and diagnostic artifacts.
 
@@ -117,7 +117,7 @@ specialists:
 
   inet-simulation-detective:
     dependencies: [inet-simulation-run]
-    codex: {model: gpt-6.2-sol, effort: high}
+    codex: {model: gpt-6.3-astra, effort: medium}
     antigravity: {model: gemini-4-hydrogen, effort: xhigh}
     sandbox_mode: workspace-write
     nickname_candidates: ["Trace","Sleuth","Pulse"]
@@ -129,7 +129,7 @@ specialists:
 
   inet-wifi-specialist:
     dependencies: [inet-80211-packet-debugging, ieee80211-standards, inet-80211-regression-testing, inet-architectural-requirements]
-    codex: {model: gpt-6.2-sol, effort: high}
+    codex: {model: gpt-6.3-astra, effort: medium}
     antigravity: {model: gemini-4-hydrogen, effort: xhigh}
     sandbox_mode: read-only
     nickname_candidates: ["Beacon","Spectrum","Airtime"]

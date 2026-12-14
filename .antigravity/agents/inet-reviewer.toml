@@ -1,6 +1,6 @@
 # Generated from .agents/skill-suite.yaml by --write-metadata
 name = "inet-reviewer"
-description = "Independent read-only reviewer for INET implementation plans, patches, and formal architecture, naming, and sealing audits."
+description = "Independent reviewer for INET plans, patches, and architecture, naming, and sealing audits. Writes are limited by instruction to verification artifacts."
 developer_instructions = '''
 Review the exact assigned revision independently. Keep source, configuration, tests, baselines, ledgers and seals read-only. Focused checks may produce build, test and diagnostic artifacts.
 

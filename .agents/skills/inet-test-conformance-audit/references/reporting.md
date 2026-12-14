@@ -39,6 +39,12 @@ Create a separate audit directory for the pinned selection. Put this in `audit.j
 }
 ```
 
+If the user requires particular reviewer settings, add `"reviewer_requirements": {"model": "gpt-6.2-sol", "effort": "high", "speed": "standard", "fresh_context": true}` to `audit.json`, keeping only required fields. Omit the object for unconstrained reviews. A pilot preference alone does not constrain the audit.
+
+To check compatibility offline, optionally capture the runner's model IDs and supported efforts in `audit.json` before dispatch. The format is `"model_efforts": {"model-id": ["low", "medium", "high"]}`. Include every model and effort available for the audit, including escalation options. Preserve the snapshot on resume. With a snapshot, `--strict` requires a supported model and effort on every record and checks that the requested settings have a match. Without one, the renderer checks declared requirements and leaves compatibility unverified. Historical reports never depend on today's runner catalog.
+
+For constrained reviews or a snapshot, replace the example reviewer label below with an object such as `"reviewer": {"model": "gpt-6.2-sol", "effort": "high", "speed": "standard", "fresh_context": true, "context_id": "agent-42"}`. Record observed settings from the runner. Omit unavailable fields or use `"speed": "unverified"` when speed cannot be confirmed. A fresh context requires both a confirmed fresh start and a distinct runner context or agent ID per file. The renderer compares recorded values and cannot independently verify a spawn. It lists mismatches in the report and fails `--strict` for missing or incompatible evidence. A plain label remains valid for unconstrained audits without a snapshot.
+
 Save exactly one complete record per reviewed file. The path is derived by adding `records/` before the full test path and `.json` after it, for example `records/tests/protocol/wifi/Example.test.json`. Include all substantive assertions and material scenario variants, or state the narrower reviewed scope explicitly in the inventory. Use the actual reviewer model and effort when available.
 
 ```json

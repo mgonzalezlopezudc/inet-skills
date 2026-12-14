@@ -34,7 +34,7 @@ Check the [active runner and installed skills](references/platform-bindings.md) 
 
 Start with the registered defaults. Supply missing evidence before escalating a consequential unresolved question. Limit escalation to that question and respect the runner's capabilities and budget.
 
-Before scaling a large batch, pilot representative cases and check quality and measured usage against the remaining allowance or authorized budget. Verify billing controls before paid work. Stop at the allowance limit unless credit use is authorized. If usage is unavailable, report the gap and avoid claiming savings. Track completed items and retry only missing or failed work. Follow the task skill's specific pilot and review instructions.
+Before scaling a large batch, pilot representative cases and check quality and measured usage against the remaining allowance or authorized budget. Verify billing controls before paid work. Stop at the allowance limit unless credit use is authorized. If usage is unavailable, report the gap and avoid claiming savings. Under a hard budget, pause before scaling if the remaining allowance cannot be verified, unless another authorized, enforceable limit bounds the work. Track completed items and retry only missing or failed work. Follow the task skill's specific pilot and review instructions.
 
 ## Implementation plan handoffs
 

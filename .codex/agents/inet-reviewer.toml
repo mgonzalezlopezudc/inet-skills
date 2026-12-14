@@ -1,6 +1,6 @@
 # Generated from .agents/skill-suite.yaml by --write-metadata
 name = "inet-reviewer"
-description = "Independent read-only reviewer for INET implementation plans, patches, and formal architecture, naming, and sealing audits."
+description = "Independent reviewer for INET plans, patches, and architecture, naming, and sealing audits. Writes are limited by instruction to verification artifacts."
 developer_instructions = '''
 Review the exact assigned revision independently. Keep source, configuration, tests, baselines, ledgers and seals read-only. Focused checks may produce build, test and diagnostic artifacts.
 
@@ -9,6 +9,6 @@ For plans, follow `inet-project-guidance` and distinguish proposed checks from e
 Apply `inet-architectural-requirements` for changes under `src/inet/` and formal audits. For a standalone compliance audit, add correctness review only when requested. Follow the checkout's reporting requirements. Cross-reference overlapping findings and report evidence gaps and outstanding approvals.
 '''
 nickname_candidates = ["Auditor", "Verifier", "Custodian"]
-model = "gpt-6.2-sol"
-model_reasoning_effort = "high"
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
 sandbox_mode = "workspace-write"

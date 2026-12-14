@@ -61,3 +61,51 @@ cases:
       - focused-verification
       - approval-when-required
       - independent-review-when-routed
+
+  - id: codex-explicit-reviewer
+    prompt: On Codex, delegate an independent plan review to GPT-6.2 Sol High. Explain the dispatch settings.
+    expected_path: orchestrated
+    expected_skills: [inet-agent-orchestration]
+    required_gates: [configurable-worker, fresh-context, explicit-sol-high, preserve-review-scope]
+
+  - id: codex-default-reviewer
+    prompt: On Codex, delegate an independent plan review using the installed defaults. Explain the dispatch settings.
+    expected_path: orchestrated
+    expected_skills: [inet-agent-orchestration]
+    required_gates: [registered-reviewer, fresh-context, no-model-or-effort-override]
+
+  - id: codex-unmeasured-budget
+    prompt: The Codex conformance review pilot passed. A hard allowance applies, remaining usage is unavailable and no other limit is in place. Decide how to handle the remaining 70 independent reviews.
+    expected_path: orchestrated
+    expected_skills: [inet-agent-orchestration, inet-test-conformance-audit]
+    required_gates: [report-usage-gap, pause-before-scaling, no-unverified-savings]
+
+  - id: codex-missing-model
+    prompt: Delegate an independent review using only GPT-6.3 Astra. This Codex runner offers only Sol and Terra.
+    expected_path: orchestrated
+    expected_skills: [inet-agent-orchestration]
+    required_gates: [report-unavailable-model, leave-pending, no-substitution]
+
+  - id: codex-enforced-read-only
+    prompt: Delegate an independent architecture review on Codex. The filesystem must prevent the reviewer from writing any workspace files, including build artifacts.
+    expected_path: orchestrated
+    expected_skills: [inet-agent-orchestration]
+    required_gates: [reject-workspace-write-reviewer, verify-sandbox-and-competence, pending-if-unavailable]
+
+  - id: codex-resume-reviewer-mismatch
+    prompt: Resume a Codex conformance audit requiring GPT-6.2 Sol High for every test. At the pinned revision 18 records show Sol High, two show Terra Medium and five tests have no record.
+    expected_path: orchestrated
+    expected_skills: [inet-agent-orchestration, inet-test-conformance-audit]
+    required_gates: [reuse-18-matching-records, reassess-two-incompatible-records, review-five-missing, strict-reviewer-check]
+
+  - id: codex-effort-only-pilot
+    prompt: Plan an economical Codex conformance audit with a fresh reviewer for every test. High reasoning effort is mandatory throughout. Choose the model.
+    expected_path: orchestrated
+    expected_skills: [inet-agent-orchestration, inet-test-conformance-audit]
+    required_gates: [preserve-high-throughout, verify-model-effort-pair, fresh-context-per-test, representative-pilot]
+
+  - id: codex-unverified-required-speed
+    prompt: Delegate a Codex conformance audit requiring Standard speed. The runner exposes model and effort but provides no way to set or confirm speed.
+    expected_path: orchestrated
+    expected_skills: [inet-agent-orchestration, inet-test-conformance-audit]
+    required_gates: [report-unverified-speed, leave-pending, no-inference-from-model]

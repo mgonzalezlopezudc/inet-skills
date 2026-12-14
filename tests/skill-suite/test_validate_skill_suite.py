@@ -104,10 +104,38 @@ class SkillSuiteValidatorTest(unittest.TestCase):
                     ("[agents]\nmax_threads = 6\nmax_depth = 1", "job_max_runtime_seconds"),
                 ):
                     with self.subTest(platform=platform, content=content):
+                        if platform == "codex":
+                            content = content.replace("max_threads", "max_concurrent_threads_per_session")
+                            diagnostic = diagnostic.replace("max_threads", "max_concurrent_threads_per_session")
                         path.write_text(content)
                         validation = VALIDATOR.Validation()
                         VALIDATOR.validate_agent_limits(path, validation)
                         self.assertTrue(any(diagnostic in e for e in validation.errors), validation.errors)
+
+    def test_model_efforts_are_platform_and_model_specific(self):
+        manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
+        roles = manifest["specialists"]
+        roles["inet-reviewer"]["codex"]["effort"] = "persistent"
+        roles["inet-navigator"]["codex"]["effort"] = "ultra"
+        roles["inet-implementer"]["codex"] = {"model": "gpt-6-luna", "effort": "max"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for platform in VALIDATOR.PLATFORMS:
+                config = Path(f".{platform}/config.toml")
+                (root / config.parent).mkdir()
+                shutil.copy2(ROOT / config, root / config)
+            validation = VALIDATOR.Validation()
+            VALIDATOR.validate_specialists(root, manifest, validation, write_metadata=True)
+            self.assertEqual([], validation.errors)
+            roles["inet-reviewer"]["codex"]["model"] = "gpt-6.2-sol"
+            roles["inet-implementer"]["codex"]["effort"] = "ultra"
+            roles["inet-navigator"]["codex"]["model"] = "gpt-typo"
+            roles["inet-reviewer"]["antigravity"]["effort"] = "max"
+            VALIDATOR.validate_specialists(root, manifest, validation)
+            for diagnostic in ("invalid effort 'persistent' for gpt-6.2-sol",
+                               "invalid effort 'ultra' for gpt-6-luna",
+                               "unknown Codex model 'gpt-typo'", "invalid effort 'max' for gemini"):
+                self.assertTrue(any(diagnostic in e for e in validation.errors), validation.errors)
 
     def test_specialist_generation_and_catalog_drift(self):
         manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")

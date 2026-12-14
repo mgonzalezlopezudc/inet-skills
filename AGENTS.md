@@ -10,6 +10,8 @@ On this host, use `~/omnetpp` for all OMNeT++ work except commands that require 
 
 For commit messages and pull request descriptions in this repository, follow the [writing guidance for human reviewers](.agents/skills/inet-pull-request-authoring/SKILL.md#write-descriptions-for-human-review).
 
+Before changing a Codex specialist binding, verify the model and effort against the active runner. Update `CODEX_MODEL_EFFORTS` in `scripts/validate_skill_suite.py` when the supported choices change. Keep role assignments in the manifest.
+
 Run the following checks after changes on a POSIX host with Python 3.11 or newer, `yaml` and `jsonschema`. The fingerprint tests use `fcntl.flock`. These checks verify package structure and executable helpers, including walkthrough validation. Use the [decision evaluations](tests/skill-suite/evaluations/README.md) to assess agent behavior separately.
 
 ```sh

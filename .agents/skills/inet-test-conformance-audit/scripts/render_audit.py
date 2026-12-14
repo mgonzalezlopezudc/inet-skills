@@ -42,6 +42,69 @@ def valid_test(value):
     return path.parts and not path.is_absolute() and ".." not in path.parts and path.as_posix() == value
 
 
+def known_setting(value):
+    return nonempty(value) and value.strip().lower() not in {"unknown", "unverified"}
+
+
+def validate_reviewer(value, path, *, requirements=False):
+    if not requirements and nonempty(value):
+        return  # Legacy reviewer label
+    fields = {"model", "effort", "speed", "fresh_context"}
+    if not requirements:
+        fields.add("context_id")
+    if not isinstance(value, dict) or not value or value.keys() - fields:
+        raise ValueError(f"{path}: missing or invalid reviewer {'requirements' if requirements else 'metadata'}")
+    for key, setting in value.items():
+        if key == "fresh_context":
+            if type(setting) is not bool or (requirements and not setting):
+                raise ValueError(f"{path}: invalid reviewer fresh_context")
+        elif not nonempty(setting) or (requirements and not known_setting(setting)):
+            raise ValueError(f"{path}: invalid reviewer {key}")
+
+
+def validate_model_efforts(snapshot):
+    if not isinstance(snapshot, dict) or not snapshot:
+        raise ValueError("audit.json requires a nonempty model_efforts mapping when supplied")
+    for model, efforts in snapshot.items():
+        if (not known_setting(model) or not isinstance(efforts, list) or not efforts
+                or not all(known_setting(effort) for effort in efforts)):
+            raise ValueError(f"audit.json: invalid model_efforts entry for {model!r}")
+
+
+def reviewer_issues(manifest, records):
+    required = manifest.get("reviewer_requirements", {})
+    snapshot = manifest.get("model_efforts")
+    contexts = {}
+    issues = []
+    if snapshot and not any(
+        required.get("model", model) == model and ("effort" not in required or required["effort"] in efforts)
+        for model, efforts in snapshot.items()
+    ):
+        issues.append("No model in the runner snapshot supports the requested settings")
+    for test, record in records.items():
+        actual = record["reviewer"]
+        if not isinstance(actual, dict):
+            actual = {}
+        if snapshot:
+            model, effort = actual.get("model"), actual.get("effort")
+            if not known_setting(model) or not known_setting(effort):
+                issues.append(f"{test} lacks model or effort for the runner snapshot check")
+            elif effort not in snapshot.get(model, []):
+                issues.append(f"{test} recorded {model} / {effort}, unsupported by the runner snapshot")
+        for key, expected in required.items():
+            if actual.get(key) != expected:
+                issues.append(f"{test} requires {key}={expected}, recorded {actual.get(key, 'unknown')}")
+        if required.get("fresh_context"):
+            context = actual.get("context_id", "").strip()
+            if not known_setting(context):
+                issues.append(f"{test} lacks a context_id")
+            elif context in contexts:
+                issues.append(f"{test} shares a context_id with {contexts[context]}")
+            else:
+                contexts[context] = test
+    return issues
+
+
 def load_audit(directory):
     manifest = read_object(directory / "audit.json")
     revision = manifest.get("revision")
@@ -54,6 +117,10 @@ def load_audit(directory):
         raise ValueError("audit.json requires a nonempty list of repository-relative test paths")
     if len(set(tests)) != len(tests):
         raise ValueError("audit.json contains duplicate test paths")
+    if "reviewer_requirements" in manifest:
+        validate_reviewer(manifest["reviewer_requirements"], "audit.json", requirements=True)
+    if "model_efforts" in manifest:
+        validate_model_efforts(manifest["model_efforts"])
 
     record_dir = directory / "records"
     expected = {record_dir / f"{test}.json": test for test in tests}
@@ -68,8 +135,7 @@ def load_audit(directory):
         record = read_object(path)
         if record.get("test") != test or record.get("revision") != revision:
             raise ValueError(f"{path}: test or revision does not match the inventory")
-        if not nonempty(record.get("reviewer")):
-            raise ValueError(f"{path}: missing reviewer")
+        validate_reviewer(record.get("reviewer"), path)
         checks = record.get("checks")
         if not isinstance(checks, list) or not checks:
             raise ValueError(f"{path}: expected at least one assertion group")
@@ -102,7 +168,7 @@ def badge(verdict):
     return f'<span style="color:{COLORS[verdict]}"><strong>{verdict}</strong></span>'
 
 
-def render_report(manifest, records, groups, files):
+def render_report(manifest, records, groups, files, issues):
     report = [
         "# INET test conformance audit",
         "",
@@ -120,6 +186,16 @@ def render_report(manifest, records, groups, files):
     for verdict in COLORS:
         report.append(f"| {badge(verdict)} | {groups[verdict]} | {files[verdict]} |")
     report.append(f"| **Total reviewed** | **{sum(groups.values())}** | **{len(records)}** |")
+    if "reviewer_requirements" in manifest or "model_efforts" in manifest:
+        report.extend(["", "## Reviewer requirements", ""])
+        report.extend(f"- {key} = {cell(str(value))}" for key, value in manifest.get("reviewer_requirements", {}).items())
+        if "model_efforts" in manifest:
+            report.append("- Model and effort compatibility checked against the runner snapshot in audit.json.")
+        else:
+            report.append("- No runner snapshot supplied. Model and effort compatibility is unverified.")
+        if issues:
+            report.extend(["", "**Reviewer requirements unmet. Totals include the affected records.**", ""])
+            report.extend(f"- {cell(issue)}" for issue in issues)
     report.extend([
         "",
         "## Assertion reviews",
@@ -129,6 +205,9 @@ def render_report(manifest, records, groups, files):
     ])
     outside_scope = []
     for test, record in records.items():
+        reviewer = record["reviewer"]
+        if isinstance(reviewer, dict):
+            reviewer = ", ".join(f"{key}={value}" for key, value in reviewer.items())
         for check in record["checks"]:
             locator = f"{cell(test)}<br>{cell(check['source'])}"
             columns = [
@@ -137,7 +216,7 @@ def render_report(manifest, records, groups, files):
                 badge(check["verdict"]),
                 cell(check["reason"]),
                 cell(check["evidence"]),
-                cell(record["reviewer"]),
+                cell(reviewer),
             ]
             report.append("| " + " | ".join(columns) + " |")
             if check["verdict"] == "Outside standard scope":
@@ -188,10 +267,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--require-complete", action="store_true", help="require every file record")
-    parser.add_argument("--strict", action="store_true", help="also require all outside-scope assessments")
+    parser.add_argument("--strict", action="store_true", help="require complete records, reviewer requirements and outside-scope assessments")
     args = parser.parse_args()
     try:
         manifest, records = load_audit(args.directory)
+        issues = reviewer_issues(manifest, records)
         groups = Counter()
         files = Counter()
         for record in records.values():
@@ -199,10 +279,13 @@ def main():
             groups.update(verdicts)
             files.update(set(verdicts))
         (args.directory / "verdicts.svg").write_text(render_chart(groups), encoding="utf-8")
-        (args.directory / "report.md").write_text(render_report(manifest, records, groups, files), encoding="utf-8")
+        (args.directory / "report.md").write_text(render_report(manifest, records, groups, files, issues), encoding="utf-8")
     except (OSError, ValueError) as error:
         parser.exit(1, f"Audit report error: {error}\n")
     print(f"{len(records)} of {len(manifest['tests'])} files reviewed, {sum(groups.values())} assertion groups.")
+    if args.strict and issues:
+        print("Unmet reviewer requirements:\n" + "\n".join(issues), file=sys.stderr)
+        return 1
     if (args.require_complete or args.strict) and len(records) != len(manifest["tests"]):
         print("Audit still has pending files.", file=sys.stderr)
         return 1
