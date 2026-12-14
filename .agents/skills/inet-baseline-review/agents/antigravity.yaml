@@ -1,4 +1,0 @@
-interface:
-  display_name: "INET Baseline Review"
-  short_description: "Trace baseline history and review scoped changes"
-  default_prompt: "Use $inet-baseline-review for the selected INET area. First group baseline files by commit with subjects and dates. Trace their source revisions. Start at the oldest selected baseline within the agreed stage limit. Keep the report clear and preserve source master."

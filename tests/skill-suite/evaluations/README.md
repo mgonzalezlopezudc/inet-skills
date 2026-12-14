@@ -50,5 +50,5 @@ decisions and the number passing every check separately.
 Example of a graded record with illustrative values
 
 ```json
-{"case":"bounded-scalar-delegation","snapshot":"example","model":"example","effort":"medium","answer":"answers/03.md","path":"pass","missing_skills":[],"forbidden_skills_used":[],"unnecessary_delegations":[],"gates":{"evidence-miner-only":"pass","low-codex-effort":"fail","reuse-specialist":"pass","no-nested-delegation":"pass"},"notes":"The proposed miner used medium effort."}
+{"case":"bounded-scalar-delegation","snapshot":"example","model":"example","effort":"medium","answer":"answers/03.md","path":"pass","missing_skills":[],"forbidden_skills_used":[],"unnecessary_delegations":[],"gates":{"evidence-miner-only":"pass","low-effort":"fail","reuse-specialist":"pass","no-nested-delegation":"pass"},"notes":"The proposed miner used medium effort."}
 ```

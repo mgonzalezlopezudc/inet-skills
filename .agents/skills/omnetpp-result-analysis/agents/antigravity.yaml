@@ -1,4 +1,0 @@
-interface:
-  display_name: "OMNeT++ Result Analysis"
-  short_description: "Analyze OMNeT++ simulation results"
-  default_prompt: "Use $omnetpp-result-analysis to query the relevant scalar or vector results. Export those results for this comparison."

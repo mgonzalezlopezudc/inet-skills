@@ -7,7 +7,7 @@ description: Read and summarize findings directly in Devin Review for a GitHub p
 
 ## Open the existing review
 
-Use the supplied Devin Review link or construct `https://app.devin.ai/review/OWNER/REPO/pull/NUMBER` from the GitHub PR. Use a JavaScript-capable browser. A public PR can be read signed out. A private PR requires an authorized Devin session. [Opening a Devin review](https://docs.devin.ai/work-with-devin/devin-review#other-ways-to-open-a-review)
+Use the supplied Devin Review link or construct `https://app.devin.ai/review/OWNER/REPO/pull/NUMBER` from the GitHub PR. Use a JavaScript-capable browser; prefer the runner's built-in browser tool or subagent (such as Antigravity's `browser` subagent) when available. A public PR can be read signed out. A private PR requires an authorized Devin session. [Opening a Devin review](https://docs.devin.ai/work-with-devin/devin-review#other-ways-to-open-a-review)
 
 A plain fetch usually returns the application shell. For a local WebDriver session without Selenium, use `geckodriver --host 127.0.0.1 --port 0 --log info` and its logged address. With Snap Firefox, add `--profile-root "$profile_root"` from the first invocation. Create that directory with `mktemp -d "$HOME/snap/firefox/common/devin-review.XXXXXX"` so both the driver and browser can access it.
 

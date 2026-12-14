@@ -62,18 +62,21 @@ def load_yaml(path: Path) -> dict:
     return value
 
 
-def parse_frontmatter(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8")
+def parse_frontmatter_text(text: str, label: str) -> tuple[dict, str]:
     match = FRONTMATTER_RE.match(text)
     if not match:
-        raise ValueError(f"missing YAML frontmatter in {path}")
+        raise ValueError(f"missing YAML frontmatter in {label}")
     try:
         value = yaml.safe_load(match.group(1))
     except yaml.YAMLError as exc:
-        raise ValueError(f"invalid YAML frontmatter in {path}: {exc}") from exc
+        raise ValueError(f"invalid YAML frontmatter in {label}: {exc}") from exc
     if not isinstance(value, dict):
-        raise ValueError(f"frontmatter must be a mapping in {path}")
-    return value
+        raise ValueError(f"frontmatter must be a mapping in {label}")
+    return value, text[match.end():]
+
+
+def parse_frontmatter(path: Path) -> dict:
+    return parse_frontmatter_text(path.read_text(encoding="utf-8"), str(path))[0]
 
 
 def render_metadata(metadata: dict) -> str:
@@ -107,13 +110,47 @@ CODEX_MODEL_EFFORTS = {
     "gpt-6-luna": CODEX_LUNA_EFFORTS,
     "gpt-5.6-luna": CODEX_LUNA_EFFORTS,
 }
+ANTIGRAVITY_TIERS = frozenset({"inherit", "flash_lite", "flash", "pro"})
+ANTIGRAVITY_ALLOWED_TOOLS = frozenset(
+    {"read_file", "edit_file", "write_file", "run_command", "manage_task", "search_web"}
+)
+ANTIGRAVITY_WRITE_TOOLS = frozenset({"edit_file", "write_file"})
+ANTIGRAVITY_TOOLS = {
+    "read-only": ["read_file", "run_command", "manage_task"],
+    "workspace-write": ["read_file", "edit_file", "write_file", "run_command", "manage_task"],
+}
+GENERATED_MD_BANNER = "<!-- Generated from .agents/skill-suite.yaml by --write-metadata -->"
+
+
+def antigravity_tools_for(spec: dict) -> list[str]:
+    binding = spec["antigravity"]
+    sandbox_mode = spec["sandbox_mode"]
+    tools = binding.get("tools", ANTIGRAVITY_TOOLS[sandbox_mode])
+    if (
+        not isinstance(tools, list)
+        or not tools
+        or any(not isinstance(tool, str) or tool not in ANTIGRAVITY_ALLOWED_TOOLS for tool in tools)
+        or len(set(tools)) != len(tools)
+    ):
+        raise ValueError(f"invalid tools {tools!r}")
+    if sandbox_mode == "read-only" and (set(tools) & ANTIGRAVITY_WRITE_TOOLS):
+        raise ValueError("read-only specialist cannot grant write tools")
+    return tools
+
+
+def specialist_path(platform: str, name: str) -> Path:
+    if platform == "codex":
+        return Path(f".codex/agents/{name}.toml")
+    if platform == "antigravity":
+        return Path(f".agents/agents/{name}.md")
+    raise ValueError(f"unknown platform: {platform}")
 
 
 def specialist_files(manifest: dict, skills: set[str]) -> set[Path]:
     if "inet-agent-orchestration" not in skills:
         return set()
     return {
-        Path(f".{platform}/agents/{name}.toml")
+        specialist_path(platform, name)
         for name, spec in manifest["specialists"].items()
         if set(spec["dependencies"]) <= skills
         for platform in PLATFORMS
@@ -124,16 +161,36 @@ def render_specialist(name: str, spec: dict, platform: str) -> str:
     binding = spec[platform]
     quote = json.dumps
     instructions = spec["developer_instructions"].strip()
-    return (
-        "# Generated from .agents/skill-suite.yaml by --write-metadata\n"
-        f'name = {quote(name)}\n'
-        f'description = {quote(spec["description"])}\n'
-        f'developer_instructions = \'\'\'\n{instructions}\n\'\'\'\n'
-        f'nickname_candidates = {quote(spec["nickname_candidates"])}\n'
-        f'model = {quote(binding["model"])}\n'
-        f'model_reasoning_effort = {quote(binding["effort"])}\n'
-        f'sandbox_mode = {quote(spec["sandbox_mode"])}\n'
-    )
+    if platform == "codex":
+        return (
+            "# Generated from .agents/skill-suite.yaml by --write-metadata\n"
+            f'name = {quote(name)}\n'
+            f'description = {quote(spec["description"])}\n'
+            f'developer_instructions = \'\'\'\n{instructions}\n\'\'\'\n'
+            f'nickname_candidates = {quote(spec["nickname_candidates"])}\n'
+            f'model = {quote(binding["model"])}\n'
+            f'model_reasoning_effort = {quote(binding["effort"])}\n'
+            f'sandbox_mode = {quote(spec["sandbox_mode"])}\n'
+        )
+    if platform == "antigravity":
+        tools = antigravity_tools_for(spec)
+        tool_lines = "\n".join(f"  - {tool}" for tool in tools)
+        return (
+            "---\n"
+            f"name: {name}\n"
+            f'description: {quote(spec["description"], ensure_ascii=False)}\n'
+            "subagent: true\n"
+            "mainAgent: false\n"
+            f'model: {binding["tier"]}\n'
+            "commandExecutionPolicy: sandbox\n"
+            "tools:\n"
+            f"{tool_lines}\n"
+            "---\n"
+            f"{GENERATED_MD_BANNER}\n"
+            "\n"
+            f"{instructions}\n"
+        )
+    raise ValueError(f"unknown platform: {platform}")
 
 
 def render_models(roles: dict) -> str:
@@ -145,13 +202,18 @@ def render_models(roles: dict) -> str:
         "",
         "Packages include a specialist when orchestration and its required skills are present. "
         "See [platform bindings](.agents/skills/inet-agent-orchestration/references/platform-bindings.md) "
-        "for runner selection and fallback.",
+        "for runner selection, Antigravity tier mapping, and escalation.",
         "",
-        "| Specialist | Codex | Antigravity |",
+        "| Specialist | Codex | Antigravity (model / effort, subagent tier) |",
         "| --- | --- | --- |",
     ]
     for name, spec in roles.items():
-        cells = [f"{spec[p]['model']} / {spec[p]['effort']}" for p in PLATFORMS]
+        codex = spec["codex"]
+        ag = spec["antigravity"]
+        cells = [
+            f"{codex['model']} / {codex['effort']}",
+            f"{ag['model']} / {ag['effort']} ({ag['tier']})",
+        ]
         lines.append("| " + " | ".join([name, *cells]) + " |")
     return "\n".join(lines) + "\n"
 
@@ -165,12 +227,9 @@ def validate_agent_limits(path: Path, validation: Validation) -> None:
     if not isinstance(agents, dict):
         validation.error(f"{path} requires an [agents] table")
         return
-    concurrency = "max_threads"
-    if path.parent.name == ".codex":
-        concurrency = "max_concurrent_threads_per_session"
-        if "max_threads" in agents:
-            validation.error(f"{path}: replace agents.max_threads with agents.{concurrency}")
-    for key in (concurrency, "max_depth", "job_max_runtime_seconds"):
+    if "max_threads" in agents:
+        validation.error(f"{path}: replace agents.max_threads with agents.max_concurrent_threads_per_session")
+    for key in ("max_concurrent_threads_per_session", "max_depth", "job_max_runtime_seconds"):
         value = agents.get(key)
         if type(value) is not int or value < 1:
             validation.error(f"{path}: agents.{key} must be a positive integer")
@@ -187,13 +246,21 @@ def validate_specialists(root: Path, manifest: dict, validation: Validation, *, 
         validation.error("specialist validation requires a skills mapping")
         return
     skills = set(manifest["skills"])
+    roles_valid = True
     for name, spec in roles.items():
         if not re.fullmatch(r"inet-[a-z0-9-]+", str(name)) or not isinstance(spec, dict):
             validation.error(f"invalid specialist: {name}")
+            roles_valid = False
             continue
         deps = spec.get("dependencies")
         if not isinstance(deps, list) or not all(isinstance(d, str) and d in skills for d in deps):
             validation.error(f"invalid specialist dependencies: {name}")
+            roles_valid = False
+            continue
+        sandbox_mode = spec.get("sandbox_mode")
+        if sandbox_mode not in ANTIGRAVITY_TOOLS:
+            validation.error(f"invalid specialist sandbox_mode for {name}: {sandbox_mode!r}")
+            roles_valid = False
             continue
         mentioned = set(re.findall(r"`((?:inet-|omnetpp-|ieee)[a-z0-9-]+)`", str(spec.get("developer_instructions", ""))))
         for unknown in sorted(mentioned - skills - roles.keys()):
@@ -201,7 +268,7 @@ def validate_specialists(root: Path, manifest: dict, validation: Validation, *, 
         for missing in sorted((mentioned & skills) - set(deps)):
             validation.error(f"{name} omits required skill {missing}")
         for platform in PLATFORMS:
-            path = root / f".{platform}/agents/{name}.toml"
+            path = root / specialist_path(platform, name)
             try:
                 binding = spec[platform]
                 if not isinstance(binding, dict):
@@ -215,25 +282,59 @@ def validate_specialists(root: Path, manifest: dict, validation: Validation, *, 
                 efforts = CODEX_MODEL_EFFORTS[model] if platform == "codex" else ANTIGRAVITY_EFFORTS
                 if not isinstance(effort, str) or effort not in efforts:
                     raise ValueError(f"invalid effort {effort!r} for {model}")
+                if platform == "antigravity" and binding.get("tier") not in ANTIGRAVITY_TIERS:
+                    raise ValueError(f"invalid tier {binding.get('tier')!r}")
                 content = render_specialist(name, spec, platform)
-                parsed = tomllib.loads(content)
-                for field in ("description", "developer_instructions", "model", "model_reasoning_effort", "sandbox_mode"):
-                    if not isinstance(parsed[field], str) or not parsed[field].strip():
-                        raise ValueError(f"invalid {field}")
+                if platform == "codex":
+                    parsed = tomllib.loads(content)
+                    for field in ("description", "developer_instructions", "model", "model_reasoning_effort", "sandbox_mode"):
+                        if not isinstance(parsed[field], str) or not parsed[field].strip():
+                            raise ValueError(f"invalid {field}")
+                else:
+                    frontmatter, body = parse_frontmatter_text(content, str(path))
+                    if frontmatter.get("name") != name:
+                        raise ValueError("invalid name")
+                    if not isinstance(frontmatter.get("description"), str) or not frontmatter["description"].strip():
+                        raise ValueError("invalid description")
+                    if frontmatter.get("subagent") is not True or frontmatter.get("mainAgent") is not False:
+                        raise ValueError("invalid subagent/mainAgent flags")
+                    if frontmatter.get("model") not in ANTIGRAVITY_TIERS:
+                        raise ValueError("invalid tier")
+                    if frontmatter.get("commandExecutionPolicy") != "sandbox":
+                        raise ValueError("invalid commandExecutionPolicy")
+                    expected_tools = antigravity_tools_for(spec)
+                    if frontmatter.get("tools") != expected_tools:
+                        raise ValueError("invalid tools")
+                    body_instructions = body.lstrip().removeprefix(GENERATED_MD_BANNER).strip()
+                    if not body_instructions:
+                        raise ValueError("empty instructions")
             except (KeyError, TypeError, AttributeError, ValueError) as error:
                 validation.error(f"invalid {platform} specialist {name}: {error}")
+                roles_valid = False
                 continue
             if write_metadata:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content, encoding="utf-8")
             elif not path.is_file() or path.read_text(encoding="utf-8") != content:
                 validation.error(f"specialist drift: {path} (run --write-metadata)")
-    for platform in PLATFORMS:
-        validate_agent_limits(root / f".{platform}/config.toml", validation)
-        for path in (root / f".{platform}/agents").glob("inet-*.toml"):
-            if path.stem not in roles:
+    validate_agent_limits(root / ".codex/config.toml", validation)
+    expected_paths = {
+        "codex": {root / specialist_path("codex", name) for name in roles},
+        "antigravity": {root / specialist_path("antigravity", name) for name in roles},
+    }
+    for platform, directory in (("codex", root / ".codex/agents"), ("antigravity", root / ".agents/agents")):
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.rglob("*")):
+            if path.is_dir():
+                validation.error(f"unexpected specialist directory: {path}")
+            elif path not in expected_paths[platform]:
                 validation.error(f"undeclared specialist: {path}")
-    if not validation.errors:
+    if (root / ".antigravity").exists():
+        validation.error(
+            f"obsolete platform directory {root / '.antigravity'}; Antigravity custom agents belong in .agents/agents/*.md"
+        )
+    if roles_valid:
         catalog = root / "MODELS.md"
         content = render_models(roles)
         if write_metadata:
@@ -441,6 +542,9 @@ def markdown_target(source: Path, raw_target: str) -> Path | None:
 def validate_references(root: Path, manifest: dict, validation: Validation) -> None:
     skills_root = root / ".agents" / "skills"
     markdown_files = set(skills_root.rglob("*.md"))
+    agents_root = root / ".agents" / "agents"
+    if agents_root.is_dir():
+        markdown_files.update(agents_root.glob("*.md"))
     shared_resources = manifest.get("shared_resources", [])
     if not isinstance(shared_resources, list):
         shared_resources = []
@@ -913,7 +1017,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     mode.add_argument(
         "--write-metadata",
         action="store_true",
-        help="regenerate skill metadata, specialist TOMLs and MODELS.md from the manifest",
+        help="regenerate skill metadata, specialist definitions and MODELS.md from the manifest",
     )
     mode.add_argument(
         "--check",

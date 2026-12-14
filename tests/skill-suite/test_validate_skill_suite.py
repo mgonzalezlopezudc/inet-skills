@@ -93,24 +93,68 @@ class SkillSuiteValidatorTest(unittest.TestCase):
     def test_platform_configurations_require_valid_agent_limits(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for platform in VALIDATOR.PLATFORMS:
-                path = root / f".{platform}/config.toml"
-                path.parent.mkdir()
-                for content, diagnostic in (
-                    ("[agents", "invalid platform configuration"),
-                    ("[other]", "[agents]"),
-                    ("[agents]\nmax_threads = false\nmax_depth = 1\njob_max_runtime_seconds = 30", "max_threads"),
-                    ("[agents]\nmax_threads = 6\nmax_depth = 0\njob_max_runtime_seconds = 30", "max_depth"),
-                    ("[agents]\nmax_threads = 6\nmax_depth = 1", "job_max_runtime_seconds"),
-                ):
-                    with self.subTest(platform=platform, content=content):
-                        if platform == "codex":
-                            content = content.replace("max_threads", "max_concurrent_threads_per_session")
-                            diagnostic = diagnostic.replace("max_threads", "max_concurrent_threads_per_session")
-                        path.write_text(content)
-                        validation = VALIDATOR.Validation()
-                        VALIDATOR.validate_agent_limits(path, validation)
-                        self.assertTrue(any(diagnostic in e for e in validation.errors), validation.errors)
+            path = root / ".codex/config.toml"
+            path.parent.mkdir()
+            for content, diagnostic in (
+                ("[agents", "invalid platform configuration"),
+                ("[other]", "[agents]"),
+                ("[agents]\nmax_threads = 6\nmax_depth = 1\njob_max_runtime_seconds = 30", "max_threads"),
+                ("[agents]\nmax_concurrent_threads_per_session = false\nmax_depth = 1\njob_max_runtime_seconds = 30", "max_concurrent_threads_per_session"),
+                ("[agents]\nmax_concurrent_threads_per_session = 6\nmax_depth = 0\njob_max_runtime_seconds = 30", "max_depth"),
+                ("[agents]\nmax_concurrent_threads_per_session = 6\nmax_depth = 1", "job_max_runtime_seconds"),
+            ):
+                with self.subTest(content=content):
+                    path.write_text(content)
+                    validation = VALIDATOR.Validation()
+                    VALIDATOR.validate_agent_limits(path, validation)
+                    self.assertTrue(any(diagnostic in e for e in validation.errors), validation.errors)
+
+    def test_specialist_generation_and_catalog_drift(self):
+        manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = Path(".codex/config.toml")
+            (root / config.parent).mkdir()
+            shutil.copy2(ROOT / config, root / config)
+            validation = VALIDATOR.Validation()
+            VALIDATOR.validate_specialists(root, manifest, validation, write_metadata=True)
+            self.assertEqual([], validation.errors)
+            catalog = root / "MODELS.md"
+            catalog_text = catalog.read_text()
+            for name, spec in manifest["specialists"].items():
+                codex = spec["codex"]
+                ag = spec["antigravity"]
+                self.assertIn(f"{codex['model']} / {codex['effort']}", catalog_text)
+                self.assertIn(f"{ag['model']} / {ag['effort']} ({ag['tier']})", catalog_text)
+                self.assertTrue((root / f".codex/agents/{name}.toml").is_file())
+                ag_path = root / f".agents/agents/{name}.md"
+                self.assertTrue(ag_path.is_file())
+                frontmatter = VALIDATOR.parse_frontmatter(ag_path)
+                self.assertEqual(name, frontmatter["name"])
+                self.assertEqual(ag["tier"], frontmatter["model"])
+                self.assertTrue(frontmatter["subagent"])
+                self.assertFalse(frontmatter["mainAgent"])
+                self.assertEqual(VALIDATOR.antigravity_tools_for(spec), frontmatter["tools"])
+            self.assertEqual(
+                ["read_file", "run_command", "manage_task"],
+                VALIDATOR.parse_frontmatter(root / ".agents/agents/inet-reviewer.md")["tools"],
+            )
+            self.assertEqual(
+                ["read_file", "run_command", "manage_task"],
+                VALIDATOR.parse_frontmatter(root / ".agents/agents/inet-simulation-detective.md")["tools"],
+            )
+            (root / ".codex/agents/inet-reviewer.toml").write_text("stale")
+            (root / ".agents/agents/helper.md").write_text("stray")
+            (root / ".agents/agents/nested").mkdir()
+            catalog.write_text("stale")
+            (root / ".antigravity").mkdir()
+            validation = VALIDATOR.Validation()
+            VALIDATOR.validate_specialists(root, manifest, validation)
+            self.assertTrue(any("specialist drift" in e for e in validation.errors), validation.errors)
+            self.assertTrue(any("undeclared specialist" in e and "helper.md" in e for e in validation.errors), validation.errors)
+            self.assertTrue(any("unexpected specialist directory" in e and "nested" in e for e in validation.errors), validation.errors)
+            self.assertTrue(any("MODELS.md" in e for e in validation.errors), validation.errors)
+            self.assertTrue(any("obsolete platform directory" in e for e in validation.errors), validation.errors)
 
     def test_model_efforts_are_platform_and_model_specific(self):
         manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
@@ -120,10 +164,8 @@ class SkillSuiteValidatorTest(unittest.TestCase):
         roles["inet-implementer"]["codex"] = {"model": "gpt-6-luna", "effort": "max"}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for platform in VALIDATOR.PLATFORMS:
-                config = Path(f".{platform}/config.toml")
-                (root / config.parent).mkdir()
-                shutil.copy2(ROOT / config, root / config)
+            (root / ".codex").mkdir()
+            shutil.copy2(ROOT / ".codex/config.toml", root / ".codex")
             validation = VALIDATOR.Validation()
             VALIDATOR.validate_specialists(root, manifest, validation, write_metadata=True)
             self.assertEqual([], validation.errors)
@@ -137,26 +179,18 @@ class SkillSuiteValidatorTest(unittest.TestCase):
                                "unknown Codex model 'gpt-typo'", "invalid effort 'max' for gemini"):
                 self.assertTrue(any(diagnostic in e for e in validation.errors), validation.errors)
 
-    def test_specialist_generation_and_catalog_drift(self):
+    def test_specialist_rejects_invalid_effort_tier_tools_or_instructions(self):
         manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for platform in VALIDATOR.PLATFORMS:
-                config = Path(f".{platform}/config.toml")
-                (root / config.parent).mkdir()
-                shutil.copy2(ROOT / config, root / config)
-            validation = VALIDATOR.Validation()
-            VALIDATOR.validate_specialists(root, manifest, validation, write_metadata=True)
-            self.assertEqual([], validation.errors)
-            catalog = root / "MODELS.md"
-            for name, spec in manifest["specialists"].items():
-                for platform in VALIDATOR.PLATFORMS:
-                    binding = spec[platform]
-                    self.assertIn(f"{binding['model']} / {binding['effort']}", catalog.read_text())
-                    self.assertTrue((root / f".{platform}/agents/{name}.toml").is_file())
-            catalog.write_text("stale")
-            VALIDATOR.validate_specialists(root, manifest, validation)
-            self.assertTrue(any("MODELS.md" in e for e in validation.errors))
+        manifest["specialists"]["inet-wifi-specialist"]["codex"]["effort"] = "astra"
+        manifest["specialists"]["inet-evidence-miner"]["antigravity"]["tier"] = "gemini-4-hydrogen"
+        manifest["specialists"]["inet-navigator"]["antigravity"]["tools"] = ["read_file", "edit_file"]
+        manifest["specialists"]["inet-implementer"]["developer_instructions"] = "   \n"
+        validation = VALIDATOR.Validation()
+        VALIDATOR.validate_specialists(ROOT, manifest, validation)
+        self.assertTrue(any("invalid effort" in e for e in validation.errors), validation.errors)
+        self.assertTrue(any("invalid tier" in e for e in validation.errors), validation.errors)
+        self.assertTrue(any("read-only specialist cannot grant write tools" in e for e in validation.errors), validation.errors)
+        self.assertTrue(any("invalid antigravity specialist inet-implementer: empty instructions" in e for e in validation.errors), validation.errors)
 
     def test_generated_metadata_renderer_is_stable(self) -> None:
         rendered = VALIDATOR.render_metadata(
@@ -187,7 +221,7 @@ class SkillSuiteValidatorTest(unittest.TestCase):
     def test_package_rejects_stray_resources_and_unusable_commands(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "source"
-            for name in (".agents", ".codex", ".antigravity", "bin", "python"):
+            for name in (".agents", ".codex", "bin", "python"):
                 shutil.copytree(ROOT / name, root / name)
             shutil.copy2(ROOT / "MODELS.md", root)
             output = Path(directory) / "deployment"
@@ -270,15 +304,16 @@ class SkillSuiteValidatorTest(unittest.TestCase):
                     self.assertFalse((scripts / "test_validate_walkthrough.py").exists())
                 if profile == "history":
                     self.assertIn("inet-pull-request-authoring", skills)
-                for platform in (".codex", ".antigravity"):
-                    roles = {p.stem for p in (output / platform / "agents").glob("*.toml")}
+                self.assertFalse((output / ".antigravity").exists())
+                for directory_name, pattern in ((".codex/agents", "*.toml"), (".agents/agents", "*.md")):
+                    roles = {p.stem for p in (output / directory_name).glob(pattern)}
                     self.assertEqual("inet-wifi-specialist" in roles, profile in {"wifi", "default", "walkthrough"})
                     self.assertEqual("inet-results-analyst" in roles, profile in {"default", "walkthrough"})
                     self.assertEqual("inet-reviewer" in roles, profile != "results")
                     for role in roles:
                         self.assertTrue(set(manifest["specialists"][role]["dependencies"]) <= set(skills))
-                    if roles:
-                        self.assertNotIn("trust_level", (output / platform / "config.toml").read_text())
+                    if roles and directory_name == ".codex/agents":
+                        self.assertNotIn("trust_level", (output / ".codex/config.toml").read_text())
 
     def test_packaged_standards_status_examples_work_without_installation(self):
         manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
@@ -330,12 +365,13 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             for name in missing:
                 (output / name).unlink()
             (output / ".codex/agents/extra.toml").touch()
+            (output / ".agents/agents/extra.md").touch()
             (output / "MODELS.md").write_text("stale")
             script = output / ".agents/skills/inet-test-conformance-audit/scripts/render_audit.py"
             script.chmod(script.stat().st_mode ^ 0o100)
             validation = VALIDATOR.Validation()
             VALIDATOR.validate_deployment_artifacts(output, validation, manifest, root=ROOT)
-            for name in [*missing, "extra.toml", "MODELS.md", "render_audit.py"]:
+            for name in [*missing, "extra.toml", "extra.md", "MODELS.md", "render_audit.py"]:
                 self.assertTrue(any(name in error for error in validation.errors), name)
 
     def test_walkthrough_rejects_directories_and_untracked_files(self):
@@ -386,6 +422,8 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             )
             self.assertTrue((output / "MODELS.md").is_file())
             self.assertTrue((output / ".codex" / "agents" / "inet-reviewer.toml").is_file())
+            self.assertTrue((output / ".agents" / "agents" / "inet-reviewer.md").is_file())
+            self.assertFalse((output / ".antigravity").exists())
 
     def test_walkthrough_profile_fails_closed_without_project_root(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

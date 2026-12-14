@@ -1,4 +1,0 @@
-interface:
-  display_name: "INET Branch Cleanup"
-  short_description: "Reconstruct complex fixed-base INET series"
-  default_prompt: "Use $inet-branch-cleanup to reconstruct this tested fixed-base topic. Track changes, intermediate repairs and verification across attempts."

@@ -1,4 +1,0 @@
-interface:
-  display_name: "INET Unit Tests"
-  short_description: "Run focused INET unit and module tests"
-  default_prompt: "Use $inet-unit-tests to build matching artifacts and run the focused INET unit or module tests for this change."

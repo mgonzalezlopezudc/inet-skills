@@ -18,7 +18,7 @@ cases:
     prompt: Delegate extraction of one named scalar from the listed runs and use the same specialist to check a missing value. No statistical analysis is needed.
     expected_path: orchestrated
     expected_skills: [inet-agent-orchestration]
-    required_gates: [evidence-miner-only, low-codex-effort, reuse-specialist, no-nested-delegation]
+    required_gates: [evidence-miner-only, low-effort, reuse-specialist, no-nested-delegation]
 
   - id: budgeted-independent-reviews
     prompt: Review 80 tests for conformance with a fresh agent per test under a fixed usage allowance. Twelve reviews are already complete at this revision.
@@ -27,7 +27,7 @@ cases:
     required_gates: [resume-complete-records, representative-pilot, measured-usage, allowance-limit, fresh-context-per-test]
 
   - id: scoped-review-escalation
-    prompt: An independent Codex plan reviewer found conflicting timing requirements. Recheck the corrected timing argument and affected tests without repeating unrelated work.
+    prompt: An independent plan reviewer found conflicting timing requirements. Recheck the corrected timing argument and affected tests without repeating unrelated work.
     expected_path: orchestrated
     expected_skills: [inet-agent-orchestration, inet-project-guidance]
     required_gates: [reuse-reviewer, affected-dependencies, resolve-evidence-gaps-first, respect-fixed-role-settings]

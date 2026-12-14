@@ -1,4 +1,0 @@
-interface:
-  display_name: "INET 802.11 Walkthrough Writer"
-  short_description: "Explain Wi-Fi features from generated evidence"
-  default_prompt: "Confirm that the active checkout provides the shared analyzer. Use $inet-80211-walkthrough-writer to explain this feature from generated scalar/vector and PCAP evidence."

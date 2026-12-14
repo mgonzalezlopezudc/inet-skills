@@ -1,4 +1,0 @@
-interface:
-  display_name: "INET Debug Builds"
-  short_description: "Build or diagnose INET debug artifacts"
-  default_prompt: "Use $inet-build-debug-modes to build or diagnose the matching INET debug artifacts for this task."
