@@ -10,6 +10,34 @@ except ImportError:
 
 
 class StandardsMainTest(unittest.TestCase):
+    def test_page_labels_preserve_gaps_and_merge_overlapping_spans(self):
+        for spans, expected in [
+            ([(35, 35)], "p35"),
+            ([(35, 35), (37, 37)], "pp35,37"),
+            ([(35, 36), (36, 36), (37, 37)], "pp35-37"),
+            ([(35, 36), (39, 40), (42, 42)], "pp35-36,39-40,42"),
+        ]:
+            with self.subTest(spans=spans):
+                item = {"source_spans": [
+                    {"pdf_page_start": start, "pdf_page_end": end} for start, end in spans
+                ]}
+                self.assertEqual(main._pages(item), expected)
+
+    def test_status_reports_selected_and_total_pages(self):
+        for selection, expected in [(None, "pages=108 "), ([17, 19, 22, 27, 28, 35, 37, 38], "pages=8/108 ")]:
+            document = {
+                "document_id": "anep-87-a-v2", "state": "partial" if selection else "fresh",
+                "extracted_pdf_pages": selection, "pdf_page_count": 108, "source_sha256": "a" * 64,
+            }
+            output = io.StringIO()
+            with redirect_stdout(output):
+                main.print_status({
+                    "corpus_state": "ready", "format": "test", "format_version": 2,
+                    "extractor_state": "fresh", "output_dir": "test", "corpus_error": None,
+                    "documents": [document], "source_errors": [],
+                })
+            self.assertIn(expected, output.getvalue())
+
     def test_command_surface(self):
         parser = main.create_parser()
         choices = next(

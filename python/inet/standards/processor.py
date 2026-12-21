@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import sqlite3
 import subprocess
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,13 +17,13 @@ try:
     from . import index as structural_index
     from .model import DocumentKind, StandardDocument
     from .semantics import analyze_semantics
-    from .structure import StructureAnalysis, analyze_structure
+    from .structure import StructureAnalysis, analyze_structure, select_janus_pages
 except ImportError:
     import corpus
     import index as structural_index
     from model import DocumentKind, StandardDocument
     from semantics import analyze_semantics
-    from structure import StructureAnalysis, analyze_structure
+    from structure import StructureAnalysis, analyze_structure, select_janus_pages
 
 
 DEFAULT_STANDARDS_DIR = Path("standards")
@@ -65,6 +64,12 @@ LEGACY_IEEE_80211_2024_PDF = "80211ax-2024.pdf"
 ISO_11898_1_2024_ID = "iso-11898-1-2024"
 ISO_11898_1_2024_PDF = "ISO_11898-1-2024_ed.3_id.86384_Publication_PDF_(en).pdf"
 DOCUMENT_PROFILES = {
+    "ANEP-87 EDA V2 E.pdf": DocumentProfile(
+        document_id="anep-87-a-v2",
+        title="NATO ANEP-87 Digital Underwater Signalling Standard for Network Node Discovery & Interoperability",
+        revision="Edition A Version 2",
+        kind=DocumentKind.BASE_STANDARD,
+    ),
     "80211-2016.pdf": DocumentProfile(
         document_id="ieee80211-2016",
         title="IEEE Std 802.11-2016",
@@ -165,14 +170,6 @@ def profile_for_pdf(path: Path) -> DocumentProfile:
         raise ValueError(
             f"no reviewed document profile for {Path(path).name}; supported PDFs: {supported}"
         ) from error
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def run_command(args: list[str]) -> subprocess.CompletedProcess:
@@ -377,6 +374,39 @@ def separate_reference_footnotes(
     return text
 
 
+# The reviewed edition uses physical page positions for notes and Annex D.
+JANUS_PAGE_COUNT = 108
+# Reviewed English PDF. A cover and page count alone cannot detect a
+# duplicated continuation page replacing a block of reservation intervals.
+JANUS_SOURCE_SHA256 = "dc198a479157a891abe87987180ed2969647b24ed7644f2091b7790d84111549"
+JANUS_HEADINGS = {
+    13: "CHAPTER 1", 15: "CHAPTER 2", 29: "CHAPTER 3",
+    31: "ANNEX A", 35: "ANNEX B", 39: "ANNEX C", 41: "ANNEX D", 107: "ANNEX E",
+}
+
+
+def _janus_page(number: int, text: str) -> str:
+    text = "\n".join(
+        line.rstrip() for line in text.splitlines()
+        if not re.fullmatch(
+            r"\s*(?:(?:ANNEX|Annex) [A-E] (?:to|TO)|ANEP-87|"
+            r"(?:[IVX]+|[1-3A-E]-\d+)\s+Edition A Version 2)\s*", line,
+        )
+    ).strip("\n")
+    # Poppler joins the five raised note numbers to the preceding cell.
+    # Restrict the repair to the reviewed anchors, especially the numeric
+    # index in Annex B. Preserve the marker even if Poppler inserts a space.
+    anchors = {
+        17: (("Version 4", 1), ("Annexes B & C", 2)),
+        32: (("Macedonia", 3),),
+        37: (("127", 4),),
+        107: (("number", 5),),
+    }
+    for anchor, note in anchors.get(number, ()):
+        text = re.sub(rf"\b{re.escape(anchor)}[ \t]*{note}\b", f"{anchor} [{note}]", text)
+    return text
+
+
 def extract_pdf_pages(
     pdf_path: Path, pages: tuple[int, ...] | None, pdf_page_count: int
 ) -> list[tuple[int, str]]:
@@ -431,6 +461,8 @@ def extract_pdf_pages(
                 text = separate_reference_footnotes(
                     pdf_path, number, text.translate(ITU_SYMBOLS), numeric_caption_labels=True,
                 )
+            elif document_id == "anep-87-a-v2" and number > 1:
+                text = _janus_page(number, text)
             elif document_id == ISO_11898_1_2024_ID:
                 # The licensed copy adds two separate running watermarks.
                 text = "\n".join(
@@ -463,6 +495,15 @@ def extract_pdf_pages(
             else:
                 text = separate_reference_footnotes(pdf_path, number, clean_page_text(text))
             extracted.append((number, text))
+    if document_id == "anep-87-a-v2" and pages is None:
+        for number, body in extracted:
+            heading = JANUS_HEADINGS.get(number)
+            if heading and not " ".join(body.split()).startswith(heading + " "):
+                raise ValueError(f"{pdf_path.name}: expected {heading} on PDF page {number}")
+            if 13 <= number <= 107 and number not in (30, 34, 38, 106) and (
+                not body.strip() or body.strip() == "INTENTIONALLY BLANK"
+            ):
+                raise ValueError(f"{pdf_path.name}: missing body text on PDF page {number}")
     return extracted
 
 
@@ -470,6 +511,8 @@ def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.Extr
     document_ids = {document.document_id for document in documents}
     has_itu = any(document_id.startswith("itu-r-") for document_id in document_ids)
     version = ITU_EXTRACTOR_VERSION if has_itu else EXTRACTOR_VERSION
+    if "anep-87-a-v2" in document_ids:
+        version += "+anep-87.4"
     if ISO_11898_1_2024_ID in document_ids:
         version += "+iso-11898-1.7"
     return corpus.ExtractionRecord(
@@ -500,6 +543,16 @@ def expected_document(
     page_count = int(information.get("Pages", "0"))
     if page_count <= 0:
         raise RuntimeError(f"pdfinfo did not report a positive page count for {path}")
+    if profile.document_id == "anep-87-a-v2":
+        if page_count != JANUS_PAGE_COUNT:
+            raise ValueError(f"{path.name}: expected {JANUS_PAGE_COUNT} PDF pages, found {page_count}")
+        cover = " ".join(extract_pdf_pages(path, (1,), page_count)[0][1].split())
+        expected = (
+            "NATO STANDARD ANEP-87 DIGITAL UNDERWATER SIGNALLING STANDARD "
+            f"FOR NETWORK NODE DISCOVERY & INTEROPERABILITY {profile.revision} FEBRUARY 2024"
+        )
+        if not cover.startswith(expected):
+            raise ValueError(f"{path.name}: PDF cover does not match {profile.title} {profile.revision}")
     if profile.document_id == "itu-r-m1371-6":
         cover = extract_pdf_pages(path, (1,), page_count)[0][1]
         if not re.search(r"^\s*Recommendation ITU-R M\.1371-6\s*\(02/2026\)", cover, re.MULTILINE):
@@ -519,6 +572,9 @@ def expected_document(
         expected_cover = f"FlexRay Communications System {profile.cover_title} Version {profile.revision}"
         if " ".join(cover.split()) != expected_cover:
             raise ValueError(f"{path.name}: PDF cover does not match {profile.title} v{profile.revision}")
+    source_sha256 = corpus.sha256_file(path)
+    if profile.document_id == "anep-87-a-v2" and source_sha256 != JANUS_SOURCE_SHA256:
+        raise ValueError(f"{path.name}: SHA-256 {source_sha256} does not match the reviewed ANEP-87 PDF")
     return StandardDocument(
         document_id=profile.document_id,
         title=(profile.title if profile.cover_title or profile.document_id == ISO_11898_1_2024_ID
@@ -526,7 +582,7 @@ def expected_document(
         revision=profile.revision,
         kind=profile.kind,
         source_path=str(path.resolve()),
-        source_sha256=sha256_file(path),
+        source_sha256=source_sha256,
         pdf_page_count=page_count,
         amends=profile.amends,
         extracted_pdf_pages=requested_pages,
@@ -606,6 +662,14 @@ def build(
     pages_by_document: dict[str, list[tuple[int, str]]] = {}
     with corpus.CorpusBuildTransaction(Path(output_dir)) as transaction:
         for path, document in zip(paths, documents):
+            if document.document_id == "anep-87-a-v2" and requested_pages:
+                # A selection can start in a table with no repeated heading.
+                full_pages = extract_pdf_pages(path, None, document.pdf_page_count)
+                analyses[document.document_id] = select_janus_pages(document, full_pages)
+                pages_by_document[document.document_id] = [
+                    page for page in full_pages if page[0] in requested_pages
+                ]
+                continue
             pages = extract_pdf_pages(
                 path, document.extracted_pdf_pages, document.pdf_page_count
             )
@@ -635,10 +699,11 @@ def build(
             extractor=extractor,
             documents=documents,
         )
-        corpus.write_manifest(transaction.layout.root, manifest)
         structural_index.build_index(
             transaction.layout, manifest, analyses, references_by_document
         )
+        manifest = replace(manifest, artifact_sha256=transaction.layout.checksums(documents))
+        corpus.write_manifest(transaction.layout.root, manifest)
         published = transaction.commit()
 
     return {
@@ -823,7 +888,10 @@ def status(
             state = corpus_state
         else:
             state = "fresh"
-        rows.append({**document.to_dict(), "state": state})
+        row = document.to_dict()
+        if saved and saved.extracted_pdf_pages and saved.source_sha256 == document.source_sha256:
+            row["extracted_pdf_pages"] = list(saved.extracted_pdf_pages)
+        rows.append({**row, "state": state})
 
     return {
         "output_dir": str(output_dir),

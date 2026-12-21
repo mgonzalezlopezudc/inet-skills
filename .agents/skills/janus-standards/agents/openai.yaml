@@ -1,0 +1,4 @@
+interface:
+  display_name: "JANUS Standards"
+  short_description: "Find JANUS clauses and application tables in ANEP-87"
+  default_prompt: "Use $janus-standards to verify the JANUS requirement in ANEP-87 Edition A Version 2 and cite the PDF page."

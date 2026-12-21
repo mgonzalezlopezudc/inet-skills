@@ -1,4 +1,5 @@
 import subprocess
+from dataclasses import replace
 import tempfile
 import unittest
 from pathlib import Path
@@ -216,6 +217,31 @@ class StandardsProcessorTest(unittest.TestCase):
         self.assertEqual("ready", result["corpus_state"])
         self.assertEqual("stale", result["extractor_state"])
         self.assertEqual("stale", result["documents"][0]["state"])
+
+    def test_status_uses_recorded_selection_for_matching_source(self):
+        source = model.StandardDocument(
+            document_id="anep-87-a-v2", title="ANEP-87", revision="Edition A Version 2",
+            kind=model.DocumentKind.BASE_STANDARD, source_path="janus.pdf",
+            source_sha256="a" * 64, pdf_page_count=108,
+        )
+        selection = (17, 19, 22, 27, 28, 35, 37, 38)
+        extractor = corpus.ExtractionRecord("test", "1", ())
+        manifest = corpus.CorpusManifest(
+            "2026-09-03T12:00:00+00:00", extractor, (replace(source, extracted_pdf_pages=selection),),
+        )
+        with (
+            mock.patch.object(processor, "expected_document", return_value=source) as expected,
+            mock.patch.object(processor, "extraction_record", return_value=extractor),
+            mock.patch.object(corpus, "validate_complete_corpus", return_value=manifest),
+            mock.patch.object(processor.structural_index, "document_counts", return_value={}),
+        ):
+            row = processor.status(pdfs=["janus.pdf"])["documents"][0]
+            self.assertEqual(row["state"], "partial")
+            self.assertEqual(row["extracted_pdf_pages"], list(selection))
+            expected.return_value = replace(source, source_sha256="b" * 64)
+            row = processor.status(pdfs=["janus.pdf"])["documents"][0]
+            self.assertEqual(row["state"], "stale")
+            self.assertIsNone(row["extracted_pdf_pages"])
 
 
 if __name__ == "__main__":

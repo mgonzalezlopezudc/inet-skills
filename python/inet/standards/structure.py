@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Iterable
 
@@ -316,6 +316,8 @@ def _candidate_from_line(
     index: int,
 ) -> DetectedHeading | None:
     line = lines[index]
+    if document.document_id == "anep-87-a-v2":
+        return _janus_heading(document, lines, index)
     if document.document_id.startswith("etsi-"):
         return _etsi_candidate_from_line(document, lines, index)
     if document.document_id.startswith("itu-r-"):
@@ -533,6 +535,42 @@ def _layout_heading(
         annex_marker=annex,
         caption_end=caption_end,
     )
+
+
+def _janus_heading(
+    document: StandardDocument, lines: tuple[_Line, ...], index: int,
+) -> DetectedHeading | None:
+    line = lines[index]
+    # Pages 1–12 include numbered promulgation paragraphs and the contents.
+    page = line.page.number
+    if page < 13:
+        return None
+    value = line.text.strip()
+    if match := re.fullmatch(r"(?:CHAPTER ([123])|ANNEX ([A-E]))\s+([A-Z].*)", value):
+        chapter, annex, title = match.groups()
+        return _layout_heading(document, line, NodeKind.CLAUSE, chapter or annex, title,
+                               annex=bool(annex), continued=title.endswith("(contd.)"))
+    if page < 29 and (match := re.fullmatch(r"([12](?:\.\d+)+)\.?\s+([A-Z].*)", value)):
+        return _layout_heading(document, line, NodeKind.CLAUSE, *match.groups())
+    # Preserve the printed class and application digits under Annex D.
+    if 41 <= page <= 106 and (match := re.fullmatch(r"(0\d{2})(?:\s+[-–]\s+(\d{1,2}))?\s+([A-Z].*)", value)):
+        user_class, application, title = match.groups()
+        label = f"D.{user_class}" + (f".{application}" if application else "")
+        return _layout_heading(document, line, NodeKind.CLAUSE, label, title)
+    if match := re.fullmatch(r"(Table|Figure) ([IVXL]+)(?::| -|\.)\s+(.+)", value):
+        name, label, title = match.groups()
+        if name == "Table" and value.startswith(f"Table {label}."):
+            return None  # Sentence ending in a table citation.
+        # Captions follow their objects. Leave surrounding text with the clause.
+        kind = NodeKind.TABLE if name == "Table" else NodeKind.FIGURE
+        end = line.start_offset + len(line.text.rstrip())
+        for following in lines[index + 1:index + 3]:
+            if following.page != line.page or not following.text.strip():
+                break
+            title += " " + following.text.strip()
+            end = following.start_offset + len(following.text.rstrip())
+        return _layout_heading(document, line, kind, label, title, caption_end=end)
+    return None
 
 
 def _iso_headings(
@@ -890,6 +928,61 @@ def _table_prose_start(
     return None
 
 
+def select_janus_pages(document: StandardDocument, full_pages: list[tuple[int, str]]) -> StructureAnalysis:
+    """Keep clause ownership across page breaks without indexing unselected text."""
+    full = analyze_structure(replace(document, extracted_pdf_pages=None), full_pages)
+    selected = set(document.page_numbers)
+    pages = [page for page in full_pages if page[0] in selected]
+    text, records, lines = _prepare_pages(document, pages)
+    # Each contiguous run has a single offset translation. Never join text
+    # across an omitted page, even within the same annex.
+    runs = []
+    starts = {record.number: record.start_offset for record in records}
+    offset = 0
+    for number, body in full_pages:
+        if number in selected:
+            if number - 1 not in selected:
+                runs.append((offset, offset + len(body), offset - starts[number]))
+            else:
+                start, _, shift = runs[-1]
+                runs[-1] = (start, offset + len(body), shift)
+        offset += len(body) + 1
+
+    def clipped(span: SourceSpan):
+        for start, end, shift in runs:
+            left = max(span.start_offset, start)
+            right = min(span.end_offset, end)
+            if left < right and full.text[left:right].strip():
+                yield _section_span(document, text, records, left - shift, right - shift)
+
+    nodes = []
+    for node in full.nodes:
+        spans = tuple(part for span in node.source_spans for part in clipped(span))
+        if spans:
+            nodes.append(replace(node, source_spans=spans))
+    ids = {node.node_id for node in nodes}
+    nodes = tuple(replace(
+        node, parent_id=node.parent_id if node.parent_id in ids else None,
+        child_ids=tuple(child for child in node.child_ids if child in ids),
+    ) for node in nodes)
+    detected = tuple(
+        heading for index in range(len(lines))
+        if (heading := _janus_heading(document, lines, index)) is not None
+    )
+    occurrences = tuple(
+        replace(original, candidate=heading.candidate)
+        for original, heading in zip(
+            (item for item in full.occurrences if item.candidate.span.pdf_page_start in selected),
+            detected, strict=True,
+        )
+    )
+    diagnostics = tuple(
+        replace(item, span=part) for item in full.diagnostics if item.span
+        for part in clipped(item.span)
+    )
+    return StructureAnalysis(document, text, detected, occurrences, nodes, diagnostics)
+
+
 def analyze_structure(
     document: StandardDocument,
     pages: Iterable[tuple[int, str]],
@@ -911,7 +1004,8 @@ def analyze_structure(
     is_flexray = document.document_id.startswith("flexray-")
     is_itu = document.document_id.startswith("itu-r-")
     is_iso = document.document_id == "iso-11898-1-2024"
-    split_object_prose = is_itu or is_iso
+    is_janus = document.document_id == "anep-87-a-v2"
+    split_object_prose = is_itu or is_iso or is_janus
     page_runs: dict[int, int] = {}
     if split_object_prose:
         for page in page_records:
@@ -953,7 +1047,7 @@ def analyze_structure(
             if item.index_evidence:
                 classifications[index] = OccurrenceClassification.INDEX_ENTRY
                 continue
-            reviewed_clause = kind == NodeKind.CLAUSE and (is_flexray or is_itu or is_iso)
+            reviewed_clause = kind == NodeKind.CLAUSE and (is_flexray or split_object_prose)
             rejection = None if reviewed_clause else _local_rejection(item)
             if rejection is not None:
                 classifications[index] = OccurrenceClassification.REJECTED
@@ -1078,6 +1172,12 @@ def analyze_structure(
     iso_bibliography = next(
         (page for page in page_records if page.text.lstrip().startswith("Bibliography\n")), None,
     ) if is_iso else None
+    # Preserve blank leaves and the back cover in the page archive, but
+    # exclude them from clause spans before clipping a partial selection.
+    janus_breaks = [
+        page.start_offset for page in page_records
+        if page.text.strip() in {"INTENTIONALLY BLANK", "ANEP-87 (A)(2)"}
+    ] if is_janus else []
     for boundary_index, index in enumerate(body_boundary_indexes):
         classification = classifications[index]
         if classification not in {
@@ -1091,6 +1191,10 @@ def analyze_structure(
             if boundary_index + 1 < len(body_boundary_indexes)
             else len(text)
         )
+        for offset in janus_breaks:
+            if candidate.span.start_offset < offset < requested_end:
+                requested_end = offset
+                break
         if iso_bibliography is not None:
             if candidate.span.pdf_page_start < iso_bibliography.number:
                 requested_end = min(requested_end, iso_bibliography.start_offset)
@@ -1146,6 +1250,18 @@ def analyze_structure(
         if requested_end < span.end_offset:
             span = _section_span(document, text, page_records, candidate.span.start_offset, requested_end)
         node_spans[node_id].append(span)
+
+    if is_janus:
+        # Table I's notes are printed below the CRC section on PDF page 17.
+        # Preserve physical offsets but assign the notes to the packet fields.
+        packet = node_id_by_key.get((NodeKind.CLAUSE, "2.1.1"))
+        crc = node_id_by_key.get((NodeKind.CLAUSE, "2.1.2"))
+        if packet and crc:
+            span = node_spans[crc][-1]
+            notes = text.find("\n1 In case of a JANUS baseline packet", span.start_offset, span.end_offset)
+            if notes >= 0:
+                node_spans[crc][-1] = _section_span(document, text, page_records, span.start_offset, notes)
+                node_spans[packet].append(_section_span(document, text, page_records, notes + 1, span.end_offset))
 
     provisional: dict[int, dict] = {}
     canonical_clause_by_label = {

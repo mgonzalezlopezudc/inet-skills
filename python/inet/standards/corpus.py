@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -12,9 +13,9 @@ from pathlib import Path
 from uuid import uuid4
 
 try:
-    from .model import ModelValidationError, StandardDocument, validate_document_id
+    from .model import ModelValidationError, StandardDocument, validate_document_id, validate_sha256
 except ImportError:
-    from model import ModelValidationError, StandardDocument, validate_document_id
+    from model import ModelValidationError, StandardDocument, validate_document_id, validate_sha256
 
 
 CORPUS_FORMAT = "inet-standards-corpus"
@@ -86,6 +87,7 @@ class CorpusManifest:
     generated_at: str
     extractor: ExtractionRecord
     documents: tuple[StandardDocument, ...]
+    artifact_sha256: dict[str, str] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.generated_at, str):
@@ -107,6 +109,11 @@ class CorpusManifest:
         if len(set(document_ids)) != len(document_ids):
             raise ModelValidationError("document identifiers must be unique")
         object.__setattr__(self, "documents", documents)
+        if self.artifact_sha256 is not None:
+            if not isinstance(self.artifact_sha256, dict):
+                raise ModelValidationError("artifact_sha256 must map paths to SHA-256 digests")
+            for name, digest in self.artifact_sha256.items():
+                validate_sha256(digest, name)
 
     def to_dict(self) -> dict:
         return {
@@ -115,6 +122,7 @@ class CorpusManifest:
             "generated_at": self.generated_at,
             "extractor": self.extractor.to_dict(),
             "documents": [document.to_dict() for document in self.documents],
+            **({"artifact_sha256": self.artifact_sha256} if self.artifact_sha256 is not None else {}),
         }
 
     @classmethod
@@ -135,6 +143,7 @@ class CorpusManifest:
         try:
             return cls(
                 generated_at=value["generated_at"],
+                artifact_sha256=value.get("artifact_sha256"),
                 extractor=ExtractionRecord.from_dict(value["extractor"]),
                 documents=tuple(
                     StandardDocument.from_dict(document)
@@ -188,6 +197,32 @@ class CorpusLayout:
     def references(self, document_id: str) -> Path:
         return self.structure_root(document_id) / "references.jsonl"
 
+    def artifacts(self, documents):
+        yield self.index
+        for document in documents:
+            key = document.document_id
+            yield self.text(key)
+            yield self.nodes(key)
+            yield self.occurrences(key)
+            yield self.diagnostics(key)
+            yield self.references(key)
+            for number in document.page_numbers:
+                yield self.page(key, number)
+
+    def checksums(self, documents) -> dict[str, str]:
+        return {
+            path.relative_to(self.root).as_posix(): sha256_file(path)
+            for path in self.artifacts(documents)
+        }
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
 
 def write_manifest(root: Path, manifest: CorpusManifest) -> Path:
     layout = CorpusLayout(Path(root))
@@ -206,7 +241,7 @@ def load_manifest(root: Path) -> CorpusManifest:
         raise CorpusError(f"missing standards corpus manifest: {path}; {REBUILD_INSTRUCTION}")
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise CorpusError(
             f"cannot read standards corpus manifest {path}: {error}; {REBUILD_INSTRUCTION}"
         ) from error
@@ -218,30 +253,33 @@ def load_manifest(root: Path) -> CorpusManifest:
         ) from error
 
 
-def validate_complete_corpus(root: Path) -> CorpusManifest:
+def validate_complete_corpus(root: Path, *, for_query: bool = False) -> CorpusManifest:
     layout = CorpusLayout(Path(root))
     manifest = load_manifest(layout.root)
-    missing = []
-    if not layout.index.is_file():
-        missing.append(layout.index)
-    for document in manifest.documents:
-        if not layout.text(document.document_id).is_file():
-            missing.append(layout.text(document.document_id))
-        if not layout.nodes(document.document_id).is_file():
-            missing.append(layout.nodes(document.document_id))
-        if not layout.occurrences(document.document_id).is_file():
-            missing.append(layout.occurrences(document.document_id))
-        if not layout.diagnostics(document.document_id).is_file():
-            missing.append(layout.diagnostics(document.document_id))
-        if not layout.references(document.document_id).is_file():
-            missing.append(layout.references(document.document_id))
-        for page in document.page_numbers:
-            if not layout.page(document.document_id, page).is_file():
-                missing.append(layout.page(document.document_id, page))
+    if manifest.artifact_sha256 is None:
+        if any(doc.document_id == "anep-87-a-v2" for doc in manifest.documents):
+            raise IncompatibleCorpusError(f"missing JANUS artifact checksums; {REBUILD_INSTRUCTION}")
+        # Legacy format-2 queries rely on the SQLite schema and source span
+        # hashes. They do not require the separate page and JSONL exports.
+        if for_query:
+            return manifest
+    missing = [path for path in layout.artifacts(manifest.documents) if not path.is_file()]
     if missing:
         sample = ", ".join(str(path) for path in missing[:5])
         suffix = "" if len(missing) <= 5 else f" and {len(missing) - 5} more"
-        raise IncompleteCorpusError(f"staged standards corpus is incomplete: {sample}{suffix}")
+        raise IncompleteCorpusError(f"standards corpus is incomplete: {sample}{suffix}; {REBUILD_INSTRUCTION}")
+    if manifest.artifact_sha256 is not None:
+        # Derive the paths from the layout. Never open a path supplied by the manifest.
+        try:
+            actual = layout.checksums(manifest.documents)
+        except OSError as error:
+            raise IncompatibleCorpusError(f"cannot verify corpus: {error}; {REBUILD_INSTRUCTION}") from error
+        expected = manifest.artifact_sha256
+        if actual != expected:
+            changed = sorted(name for name in actual.keys() | expected.keys() if actual.get(name) != expected.get(name))
+            raise IncompatibleCorpusError(
+                f"artifact checksum mismatch for {', '.join(changed[:5])}; {REBUILD_INSTRUCTION}"
+            )
     return manifest
 
 

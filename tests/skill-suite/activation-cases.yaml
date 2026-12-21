@@ -56,6 +56,15 @@ cases:
     prompt: Look up a CAN arbitration requirement in the Bosch CAN specification.
     forbidden_skills: [flexray-standards]
 
+  - id: janus-standards-positive
+    kind: positive
+    prompt: Verify which wake-up tones ANEP-87 specifies for a JANUS underwater packet and cite the PDF page.
+    expected_skills: [janus-standards]
+  - id: janus-standards-negative
+    kind: negative
+    prompt: Check the AIS radio slot timing against ITU-R M.1371-6.
+    forbidden_skills: [janus-standards]
+
   - id: protocol-tests-positive
     kind: positive
     prompt: Run only the Wi-Fi N_BlockAck protocol test through INET's integrated runner and diagnose any build or assertion failure.

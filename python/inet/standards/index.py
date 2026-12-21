@@ -359,12 +359,17 @@ def build_index(
 
 def _connect(root: Path) -> tuple[corpus.CorpusLayout, sqlite3.Connection]:
     layout = corpus.CorpusLayout(Path(root))
-    corpus.load_manifest(layout.root)
+    manifest = corpus.validate_complete_corpus(layout.root, for_query=True)
     if not layout.index.is_file():
         raise StandardsIndexError(
             f"missing structural index: {layout.index}; {corpus.REBUILD_INSTRUCTION}"
         )
-    connection = sqlite3.connect(layout.index)
+    if manifest.artifact_sha256 is not None:
+        # Published indexes are closed snapshots. Read only the verified
+        # database file, without applying a separate SQLite journal or WAL.
+        connection = sqlite3.connect(layout.index.resolve().as_uri() + "?immutable=1", uri=True)
+    else:
+        connection = sqlite3.connect(layout.index)
     connection.row_factory = sqlite3.Row
     try:
         metadata = dict(connection.execute("SELECT key, value FROM metadata"))

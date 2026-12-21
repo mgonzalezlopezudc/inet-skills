@@ -165,6 +165,7 @@ profiles:
       - inet-simulation-run
       - inet-test-conformance-audit
       - inet-unit-tests
+      - janus-standards
       - omnetpp-eventlog-analysis
   wifi:
     extends: [core]
@@ -255,6 +256,18 @@ skills:
       display_name: FlexRay Standards
       short_description: Find FlexRay v3.0.1 clauses, figures and test cases
       default_prompt: Use $flexray-standards to find the FlexRay v3.0.1 requirements or conformance case and cite the source PDF page.
+    dependencies: []
+    required_tools: *standards_tools
+    checkout_requirements:
+      required: []
+      optional: [standards]
+    deployment_files: *standards_processor_files
+
+  janus-standards:
+    metadata:
+      display_name: JANUS Standards
+      short_description: Find JANUS clauses and application tables in ANEP-87
+      default_prompt: Use $janus-standards to verify the JANUS requirement in ANEP-87 Edition A Version 2 and cite the PDF page.
     dependencies: []
     required_tools: *standards_tools
     checkout_requirements:

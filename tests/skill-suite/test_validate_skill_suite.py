@@ -327,7 +327,7 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             (tools / "python3").symlink_to(sys.executable)
             env = dict(PATH=str(tools), standards_root=directory, pdf="80211-2024.pdf",
                        corpus=str(Path(directory) / "missing"))
-            for name in ("ieee-standards", "flexray-standards", "etsi-its-standards"):
+            for name in ("ieee-standards", "flexray-standards", "etsi-its-standards", "janus-standards"):
                 with self.subTest(skill=name):
                     skill = (output / ".agents/skills" / name / "SKILL.md").read_text()
                     command = next(block for block in re.findall(r"^```(?:ba)?sh\n(.*?)^```", skill, re.M | re.S)

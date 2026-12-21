@@ -184,6 +184,17 @@ CUE_REFERENCE_RE = re.compile(
     re.IGNORECASE,
 )
 CLAUSE_LABEL_RE = re.compile(CLAUSE_LABEL_PATTERN)
+JANUS_CLAUSE_TOKEN = rf"{CLAUSE_LABEL_PATTERN}(?:-\d+)?"
+JANUS_CLAUSE_TOKEN_RE = re.compile(JANUS_CLAUSE_TOKEN)
+JANUS_CLAUSE_CITATION_RE = re.compile(
+    rf"\b(?:{CLAUSE_REFERENCE_CUES})\s+(?P<series>{JANUS_CLAUSE_TOKEN})", re.IGNORECASE,
+)
+# Printed paragraph locators and their complete physical extent in Edition A v2.
+JANUS_PARAGRAPHS = {
+    "2.1.7.2": ("2.1.7", 22, 23),
+    "2.1.7.3": ("2.1.7", 23, 23),
+    "2.2.3-2": ("2.2.3", 28, 28),
+}
 ISO_CLAUSE_LABEL = rf"(?:{CLAUSE_LABEL_PATTERN}|[A-Z](?:\.\d+)+)"
 ISO_CLAUSE_TOKEN = rf"{ISO_CLAUSE_LABEL}(?!\w|\.\d)"
 ISO_CLAUSE_TOKEN_RE = re.compile(ISO_CLAUSE_TOKEN, re.IGNORECASE)
@@ -733,7 +744,17 @@ def _reference_candidates(
             )),
             key=lambda reference: (reference.start, reference.end),
         ))
-    if is_etsi:
+    if analysis.document.document_id == "anep-87-a-v2":
+        explicit_patterns = (
+            (re.compile(r"\bChapter\s+(?P<label>[123])\b"), NodeKind.CLAUSE),
+            (re.compile(r"\bAnnexes\s+(?P<label>[A-E])\b"), NodeKind.CLAUSE),
+            (re.compile(r"(?<=Annexes B & )(?P<label>C)\b"), NodeKind.CLAUSE),
+            (re.compile(r"\b(?:sub)?section\s+(?P<label>[12](?:\.\d+)+)", re.I), NodeKind.CLAUSE),
+            (re.compile(r"\bTable\s+(?P<label>[IVXL]+)\b"), NodeKind.TABLE),
+            (re.compile(r"\b(?:Figure|Fig\.)\s+(?P<label>[IVXL]+)\b"), NodeKind.FIGURE),
+            (EXPLICIT_ANNEX_RE, NodeKind.CLAUSE),
+        )
+    elif is_etsi:
         explicit_patterns = (
             (ETSI_CLAUSE_RE, NodeKind.CLAUSE),
             (ETSI_TABLE_RE, NodeKind.TABLE),
@@ -827,6 +848,9 @@ def _reference_candidates(
 
         cue_pattern = ISO_CLAUSE_CITATION_RE if is_iso else CUE_REFERENCE_RE
         token_pattern = ISO_CLAUSE_TOKEN_RE if is_iso else CLAUSE_LABEL_RE
+        if analysis.document.document_id == "anep-87-a-v2":
+            cue_pattern = JANUS_CLAUSE_CITATION_RE
+            token_pattern = JANUS_CLAUSE_TOKEN_RE
         for match in cue_pattern.finditer(text):
             series = match.group("series")
             series_start = node_span.start_offset + match.start("series")
@@ -859,6 +883,20 @@ def _reference_candidates(
                     )
                 )
 
+    if analysis.document.document_id == "anep-87-a-v2":
+        for index, item in enumerate(candidates):
+            if item.target_kind != NodeKind.CLAUSE or item.target_label not in JANUS_PARAGRAPHS:
+                continue
+            label, first, last = JANUS_PARAGRAPHS[item.target_label]
+            # A clipped clause may contain only a different paragraph.
+            if any(
+                span.pdf_page_start <= first and last <= span.pdf_page_end
+                for target in analysis.nodes if target.kind == NodeKind.CLAUSE and target.label == label
+                for span in target.source_spans
+            ):
+                candidates[index] = replace(item, target_label=label)
+            else:
+                candidates[index] = replace(item, unsafe_reason="cited paragraph is missing or incomplete")
     by_span = {}
     for candidate in sorted(candidates, key=lambda item: (item.start, item.end)):
         key = (candidate.start, candidate.end, candidate.target_label if candidate.range_implied else None)
@@ -877,7 +915,7 @@ def _resolve_reference(
 ) -> CrossReference:
     label_key = candidate.target_label.casefold()
     global_candidates = ()
-    if not analysis.document.document_id.startswith(("flexray-", "itu-r-", "iso-")) and candidate.target_kind not in {
+    if not analysis.document.document_id.startswith(("flexray-", "itu-r-", "iso-", "anep-")) and candidate.target_kind not in {
         NodeKind.BIBLIOGRAPHY, NodeKind.EQUATION,
     }:
         global_candidates = global_catalog.get((candidate.target_kind, label_key), ())
@@ -1008,7 +1046,7 @@ def analyze_semantics(
             if key in catalog:
                 raise ValueError(f"duplicate canonical node after semantics: {node.node_id}")
             catalog[key] = node.node_id
-            if node.kind != NodeKind.DEFINITION and not node.document_id.startswith(("flexray-", "itu-r-", "iso-")):
+            if node.kind != NodeKind.DEFINITION and not node.document_id.startswith(("flexray-", "itu-r-", "iso-", "anep-")):
                 global_targets[(node.kind, node.label.casefold())].append(node.node_id)
     global_catalog = {
         key: tuple(sorted(node_ids)) for key, node_ids in global_targets.items()
@@ -1064,7 +1102,7 @@ def analyze_semantics(
             )
         )
         nodes = analysis.nodes
-        if document_id.startswith("itu-r-"):
+        if document_id.startswith(("itu-r-", "anep-")):
             # Include direct tables and figures in clause lookup. References
             # were derived from the disjoint spans above, so each citation
             # keeps its original owner and source locator.

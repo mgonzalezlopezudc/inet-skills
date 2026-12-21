@@ -33,7 +33,7 @@ def add_common_options(parser: argparse.ArgumentParser) -> None:
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Build and navigate a canonical IEEE, ETSI, FlexRay, ITU-R and ISO standards corpus."
+        description="Build and navigate a canonical IEEE, ETSI, FlexRay, ITU-R, ISO and NATO standards corpus."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -117,8 +117,15 @@ def create_parser() -> argparse.ArgumentParser:
 
 
 def _pages(item: dict) -> str:
-    start, end = item["page_start"], item["page_end"]
-    return f"p{start}" if start == end else f"pp{start}-{end}"
+    # A partial extraction can skip pages within the first-to-last bounds.
+    pages = {
+        page
+        for span in item["source_spans"]
+        for page in range(span["pdf_page_start"], span["pdf_page_end"] + 1)
+    }
+    ranges = processor.contiguous_ranges(tuple(sorted(pages)))
+    prefix = "p" if len(pages) == 1 else "pp"
+    return prefix + ",".join(str(start) if start == end else f"{start}-{end}" for start, end in ranges)
 
 
 def print_build_result(result: dict) -> None:
@@ -144,9 +151,13 @@ def print_status(result: dict) -> None:
     if result["corpus_error"]:
         print(f"corpus_error: {result['corpus_error']}")
     for document in result["documents"]:
+        pages = document["pdf_page_count"]
+        extracted = document.get("extracted_pdf_pages")
+        if extracted is not None:
+            pages = f"{len(extracted)}/{pages}"
         print(
             f"{document['state']:8} {document['document_id']:20} "
-            f"pages={document['pdf_page_count']} sha256={document['source_sha256'][:12]}"
+            f"pages={pages} sha256={document['source_sha256'][:12]}"
         )
     for error in result["source_errors"]:
         print(f"source_error {error['source_path']}: {error['error']}")
