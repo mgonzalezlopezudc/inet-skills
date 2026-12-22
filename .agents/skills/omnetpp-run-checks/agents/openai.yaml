@@ -1,0 +1,4 @@
+interface:
+  display_name: "OMNeT++ Run Checks"
+  short_description: "Verify launch settings and comparison inputs"
+  default_prompt: "Use $omnetpp-run-checks to verify the run configuration and evidence before comparing results."

@@ -364,3 +364,30 @@ cases:
     kind: negative
     prompt: Return a CSV export only; no visualization or derived plot is requested.
     forbidden_skills: [omnetpp-result-plotting]
+
+  - id: fixture-verdict-positive
+    kind: positive
+    prompt: Check whether this OMNeT++ .test can pass in release mode when its callback never fires. Trace the verdict through the post-run pipeline.
+    expected_skills: [omnetpp-fixture-review]
+  - id: fixture-verdict-negative
+    kind: negative
+    prompt: List the shell command to run the module test suite without reviewing any fixture.
+    forbidden_skills: [omnetpp-fixture-review]
+
+  - id: run-identity-positive
+    kind: positive
+    prompt: Verify which OMNeT++ configuration, repetition, seeds and measurement window produced these two recordings before I compare them.
+    expected_skills: [omnetpp-run-checks]
+  - id: run-identity-negative
+    kind: negative
+    prompt: Change the color of a line in an existing SVG without inspecting the simulation.
+    forbidden_skills: [omnetpp-run-checks]
+
+  - id: simulation-conformance-positive
+    kind: positive
+    prompt: Map these simulation assertions to the permitted and required behaviors in the supplied clauses. Give counterexamples and list untested requirements.
+    expected_skills: [simulation-conformance-review]
+  - id: simulation-conformance-negative
+    kind: negative
+    prompt: Count tracked test files by directory without interpreting their assertions or any standard.
+    forbidden_skills: [simulation-conformance-review]

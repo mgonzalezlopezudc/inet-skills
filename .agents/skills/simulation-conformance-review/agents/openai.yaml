@@ -1,0 +1,4 @@
+interface:
+  display_name: "Simulation Conformance Review"
+  short_description: "Map simulation assertions to normative requirements"
+  default_prompt: "Use $simulation-conformance-review to evaluate assertion coverage against the selected edition within the permitted evidence boundary."

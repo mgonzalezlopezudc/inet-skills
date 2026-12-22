@@ -166,6 +166,9 @@ profiles:
       - inet-test-conformance-audit
       - inet-unit-tests
       - omnetpp-eventlog-analysis
+      - omnetpp-fixture-review
+      - omnetpp-run-checks
+      - simulation-conformance-review
   wifi:
     extends: [core]
     skills:
@@ -578,7 +581,7 @@ skills:
       display_name: INET Protocol Tests
       short_description: Run focused INET protocol suites
       default_prompt: Use $inet-protocol-tests to run the selected protocol tests with a matching INET build. Diagnose any unexpected outcomes.
-    dependencies: []
+    dependencies: [omnetpp-fixture-review]
     routes_to: [inet-regression-testing]
     required_tools: [opp_run_protocol_tests, opp_test, opp_makemake, make]
     checkout_requirements:
@@ -621,7 +624,7 @@ skills:
       display_name: INET Simulation Runner
       short_description: Run reproducible INET simulations
       default_prompt: Use $inet-simulation-run to run this simulation reproducibly. Diagnose any initialization or runtime failure.
-    dependencies: [inet-build-debug-modes]
+    dependencies: [inet-build-debug-modes, omnetpp-run-checks]
     routes_to: [inet-lldb-debugging]
     required_tools: [inet]
     checkout_requirements:
@@ -675,7 +678,7 @@ skills:
       display_name: INET Test Conformance Audit
       short_description: Audit test assertions against protocol requirements
       default_prompt: Use $inet-test-conformance-audit to assess the pinned tests against the applicable standard. Report assertion verdicts under each fixture and assess the correctness and usefulness of assertions outside the standard.
-    dependencies: [ieee-standards, inet-agent-orchestration, inet-ned-ini-analysis]
+    dependencies: [ieee-standards, inet-agent-orchestration, inet-ned-ini-analysis, omnetpp-fixture-review, simulation-conformance-review]
     routes_to: [inet-code-review, inet-regression-testing]
     required_tools: [git, python3]
     checkout_requirements:
@@ -687,11 +690,44 @@ skills:
       display_name: INET Unit Tests
       short_description: Run focused INET unit and module tests
       default_prompt: Use $inet-unit-tests to build matching artifacts and run the focused INET unit or module tests for this change.
-    dependencies: [inet-build-debug-modes]
+    dependencies: [inet-build-debug-modes, omnetpp-fixture-review]
     required_tools: [opp_run_module_tests, opp_run_unit_tests, make]
     checkout_requirements:
       required: [tests/unit, tests/module]
       optional: [inet.opp]
+
+  omnetpp-fixture-review:
+    metadata:
+      display_name: OMNeT++ Fixture Review
+      short_description: Check fixture selection and executable assertions
+      default_prompt: Use $omnetpp-fixture-review to trace selected runs, observations and failure conditions in the permitted test sources.
+    dependencies: []
+    required_tools: []
+    checkout_requirements:
+      required: []
+      optional: []
+
+  omnetpp-run-checks:
+    metadata:
+      display_name: OMNeT++ Run Checks
+      short_description: Verify launch settings and comparison inputs
+      default_prompt: Use $omnetpp-run-checks to verify the run configuration and evidence before comparing results.
+    dependencies: []
+    required_tools: []
+    checkout_requirements:
+      required: []
+      optional: []
+
+  simulation-conformance-review:
+    metadata:
+      display_name: Simulation Conformance Review
+      short_description: Map simulation assertions to normative requirements
+      default_prompt: Use $simulation-conformance-review to evaluate assertion coverage against the selected edition within the permitted evidence boundary.
+    dependencies: []
+    required_tools: []
+    checkout_requirements:
+      required: []
+      optional: []
 
   omnetpp-eventlog-analysis:
     metadata:

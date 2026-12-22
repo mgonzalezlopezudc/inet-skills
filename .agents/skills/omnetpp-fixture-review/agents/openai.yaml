@@ -1,0 +1,4 @@
+interface:
+  display_name: "OMNeT++ Fixture Review"
+  short_description: "Check fixture selection and executable assertions"
+  default_prompt: "Use $omnetpp-fixture-review to trace selected runs, observations and failure conditions in the permitted test sources."

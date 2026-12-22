@@ -5,9 +5,5 @@
     "inet-default": "default",
     "inet-walkthrough": "walkthrough"
   },
-  "shared": [
-    "simulation-conformance-review",
-    "omnetpp-fixture-review",
-    "omnetpp-run-checks"
-  ]
+  "shared": []
 }

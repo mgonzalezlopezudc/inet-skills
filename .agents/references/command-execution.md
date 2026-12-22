@@ -158,3 +158,13 @@ python3 "$adapter" --runner "$runner" --input "$log" --command "$invocation" \
 ```
 
 Attach scope, mode, configuration, run, seed, and artifact paths when applicable. Pass a number or quoted iteration-variable filter with `--run`. Use `--run-filter` to preserve a numeric-looking string. For baseline changes, pass the recorded expectation and approval. Use an interpreter with `jsonschema`.
+
+## Run the standards processor
+
+In a linked worktree, resolve the installed command and run the skill examples from the processor checkout. In a standalone package, use the package root.
+
+```bash
+processor=$(command -v inet_process_standards) && cd "$(dirname "$(realpath "$processor")")/.."
+```
+
+Use absolute archive and output paths. Keep shared indexes read-only during lookup. Build refreshed indexes in a fresh scratch directory.

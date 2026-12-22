@@ -5,9 +5,9 @@ description: Run INET simulations with the INET launcher (`inet`) and Cmdenv or 
 
 # Run INET simulations
 
-When the shared `omnetpp-run-checks` skill is available, use it for the common checks. Apply the INET instructions below within the requested scope.
+Use `omnetpp-run-checks` for run identity, effective configuration and trace comparisons.
 
-Run from the configuration's working directory in the intended INET environment. [Command execution](../../references/command-execution.md) · [Project guidance discovery](../../references/project-guidance-discovery.md)
+[Command execution](../../references/command-execution.md) · [Project guidance discovery](../../references/project-guidance-discovery.md)
 
 Put the launcher mode first. `inet -m debug` can send `debug` to OMNeT++ as an INI filename.
 

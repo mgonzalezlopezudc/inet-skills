@@ -11,7 +11,7 @@ The main INET and ARDORA checkouts now use live links. See [the operating guide]
 | Area | Observed result |
 |---|---|
 | Discovery | Codex app-server found 39 selected skills in INET and 17 in ARDORA. Six simulation skills are shared. INET additionally links six verification and reference files. |
-| Packaging | The default portable INET package has 36 skills. Full, skills-only, Codex and Antigravity variants validated. JANUS is available through the separate legacy `janus` profile and ARDORA owns the current guide. |
+| Packaging | The default portable INET package now has 39 skills, including all six shared methods. Full, skills-only, Codex and Antigravity variants validated. JANUS is available through the separate legacy `janus` profile and ARDORA owns the current guide. |
 | Migration | Verified INET copies against `8e4e87c`. Rehearsed archive, installation, removal and restoration on a disposable deployment. Preserved project instructions, local settings, specialist bindings, archives and existing checkout-local tools. |
 | Tests | 98 INET tests including the plotting rerun, 27 worktree-tool tests, 5 ARDORA helper tests, 146 processor tests and 27 feature-validator tests passed. The two standards suites used a fresh IEEE index. |
 | Behavior | The shared export produced the expected scalar in both projects and an empty result for a missing host. ARDORA lookup returned the expected AIS and JANUS pages. With no `INET_ROOT` override, the ARDORA helper selected the registered OSG-enabled INET build. Step1 delivered three packets and `VdesSlotClock_1` passed in both release (main checkout) and debug (fresh worktree). The debug build emitted 35 warnings. `ldd -r` found no unresolved symbols. The sibling build remains unchanged. |

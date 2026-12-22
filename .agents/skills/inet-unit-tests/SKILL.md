@@ -16,6 +16,8 @@ opp_run_unit_tests --load ./inet.opp -p inet -m debug -f "$case_regex"
 opp_run_module_tests --load ./inet.opp -p inet -m debug -f "$case_regex"
 ```
 
+For assertion failures use `omnetpp-fixture-review` to check the effective fixture and build mode.
+
 Classify the first failure as INET-library build, test-executable build, runner/setup, or test assertion. Record the executed-case count and the failed case. A zero-case selection is `NOT_RUN`. A setup failure provides no evidence about the behavior under test.
 
 Generated `test.out` and `test.err` live under the test folder's `work/` directory. See [native test reruns](../../references/command-execution.md#rerun-a-native-omnet-test) for output retention and Python 3.14 help failures.

@@ -326,6 +326,12 @@ class SkillSuiteValidatorTest(unittest.TestCase):
                 self.assertEqual((output / ".agents/agents").exists(), mode in ("full", "antigravity"))
                 self.assertEqual((output / "MODELS.md").exists(), mode != "skills")
                 self.assertTrue((output / ".agents/scripts/normalize_verification.py").is_file())
+                for name in ("omnetpp-fixture-review", "omnetpp-run-checks", "simulation-conformance-review"):
+                    skill = Path(".agents/skills") / name
+                    for rel in ("SKILL.md", "agents/openai.yaml"):
+                        packaged = output / skill / rel
+                        self.assertTrue(packaged.resolve().is_relative_to(output.resolve()))
+                        self.assertEqual((ROOT / skill / rel).read_bytes(), packaged.read_bytes())
 
     def test_packaged_standards_status_examples_work_without_installation(self):
         manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
