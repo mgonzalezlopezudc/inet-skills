@@ -5,12 +5,14 @@ description: Verify JANUS underwater acoustic signalling, packet formats, channe
 
 # JANUS standards
 
+For linked worktrees run the processor examples from `$HOME/workspace/standards-tools` with absolute archive and output paths. For a self-contained package use its root. Build refreshed indexes only in a fresh scratch directory and keep the shared indexes read-only during lookup.
+
 Use the February 2024 publication for Edition A Version 2. The letter on PDF page 3 identifies changes from Version 1. Check Annex E before applying historical values. The publication edition and the packet version field are separate.
 
-Run in Bash from the skills checkout or deployment root. Override the defaults for a different archive or dedicated JANUS index.
+Use Bash. Override the defaults for a different archive or dedicated JANUS index.
 
 ```bash
-standards_root=${standards_root:-"$HOME/workspace/inet-standards"}
+standards_root=${standards_root:-"$HOME/workspace/ardora-standards"}
 corpus=${corpus:-"$standards_root/processed/janus"}
 sources=(--standards-dir "$standards_root" --output "$corpus"
   --pdf "$standards_root/ANEP-87 EDA V2 E.pdf")
@@ -19,7 +21,7 @@ sources=(--standards-dir "$standards_root" --output "$corpus"
 
 Reuse a ready corpus with a fresh extractor and all 108 pages fresh. The profile checks the SHA-256 digest of the reviewed English PDF. A source mismatch requires checking the replacement PDF, even if its cover and page count match. A generated file checksum mismatch can be repaired by an ordinary build.
 
-Queries, including `lint`, verify the generated files before returning results. To create or refresh the index, run `./bin/inet_process_standards build "${sources[@]}"` in the same shell. A build replaces the selected index.
+Queries, including `lint`, verify the generated files before returning results. To create or refresh the index, run `scratch=$(mktemp -d) && ./bin/inet_process_standards build --standards-dir "$standards_root" --output "$scratch/index" "${sources[@]:4}"` in the same shell. Set `corpus="$scratch/index"` for subsequent lookups after a successful build.
 
 ```bash
 target=(--document anep-87-a-v2 --output "$corpus")

@@ -17,6 +17,7 @@ from validate_skill_suite import (
     Validation,
     expand_profile,
     load_yaml,
+    COMPONENTS,
     deployment_inventory,
     tracked_file_issue,
     validate_dependencies_and_profiles,
@@ -32,6 +33,7 @@ from validate_skill_suite import (
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True)
+    parser.add_argument("--components", choices=COMPONENTS, default="full")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--root", type=Path, help="skill repository root")
     parser.add_argument("--project-root", type=Path, help="active INET checkout for profile gates")
@@ -39,7 +41,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def package_profile(
-    *, root: Path, profile_name: str, output: Path, project_root: Path | None
+    *, root: Path, profile_name: str, output: Path, project_root: Path | None, components: str = 'full'
 ) -> tuple[list[str], list[str]]:
     manifest = load_yaml(root / ".agents" / "skill-suite.yaml")
     validation = Validation()
@@ -68,14 +70,14 @@ def package_profile(
     if validation.errors:
         return [], validation.errors
 
-    for relative in sorted(deployment_inventory(root, manifest, set(skills))):
+    for relative in sorted(deployment_inventory(root, manifest, set(skills), components)):
         destination = output / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / relative, destination)
 
     (output / ".agents" / "deployment.json").write_text(
         json.dumps(
-            {"manifest_version": manifest["version"], "profile": profile_name, "skills": skills},
+            {"manifest_version": manifest["version"], "profile": profile_name, "skills": skills, "components": components},
             indent=2,
             sort_keys=True,
         )
@@ -95,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     skills, errors = package_profile(
         root=root,
         profile_name=args.profile,
+        components=args.components,
         output=output,
         project_root=project_root,
     )

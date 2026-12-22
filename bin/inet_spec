@@ -4,7 +4,8 @@ import os
 import sys
 
 
-ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
+sys.dont_write_bytecode = True
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "python", "inet", "spec"))
 
 from main import main

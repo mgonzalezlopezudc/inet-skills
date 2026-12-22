@@ -5,10 +5,10 @@ description: Reconstruct OMNeT++ message and event causality from event logs whe
 
 # Analyze OMNeT++ event logs
 
-Follow the checkout's simulation diagnosis guide. Set `event_log` to a distinct output path for the run and `intervals` to the simulation-time window covering the cause and symptom. [Project guidance discovery](../../references/project-guidance-discovery.md)
+Set `launcher` to the project's simulation command (for example `inet` or `ardora`), `event_log` to a distinct output file and `intervals` to the window covering the cause and symptom.
 
 ```sh
-inet --debug -u Cmdenv -f "$ini" -c "$config" -r "$run" \
+"$launcher" --debug -u Cmdenv -f "$ini" -c "$config" -r "$run" \
   --record-eventlog=true --eventlog-file="$event_log" \
   --eventlog-recording-intervals="$intervals"
 ```

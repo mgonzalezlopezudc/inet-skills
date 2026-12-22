@@ -1,8 +1,8 @@
 # Specialist platform bindings
 
-Codex registers specialists in `.codex/agents/<name>.toml` (with project limits in `.codex/config.toml` and skill activation metadata in `agents/openai.yaml`). Antigravity discovers custom subagents in `.agents/agents/<name>.md` and skills directly from `SKILL.md` frontmatter. Prefer the registered agent type; its active configuration takes precedence over [MODELS.md](../../../../MODELS.md).
+Codex registers specialists in `.codex/agents/<name>.toml` (with project limits in `.codex/config.toml` and skill activation metadata in `agents/openai.yaml`). Antigravity discovers custom subagents in `.agents/agents/<name>.md` and skills directly from `SKILL.md` frontmatter. Prefer the registered agent type; its active configuration takes precedence over `MODELS.md`.
 
-Check that the runtime exposes the role and its required skills. If a required setting is unavailable, report it and leave the affected assignment pending unless a substitute is authorized.
+Skills-only deployments omit the model catalog and specialist bindings. For ordinary work use the available project procedures directly. Check that the runtime exposes the role and its required skills. If a required setting is unavailable, report it and leave the affected assignment pending unless a substitute is authorized.
 
 ## Codex
 
@@ -14,6 +14,6 @@ After supplying missing evidence, escalate only the unresolved question within t
 
 ## Antigravity
 
-Antigravity subagents (`invoke_subagent` and `.agents/agents/<name>.md`) expose model tiers (`inherit`, `flash_lite`, `flash`, `pro`) without per-subagent effort overrides, and allow passing a tier override at invocation time (for example `flash_lite` for trivial extraction). The tier declared in `.agents/agents/<name>.md` and listed in [MODELS.md](../../../../MODELS.md) is the authorized Antigravity subagent binding. When running through Antigravity CLI (`agy`) or `/swarm` with explicit model selection, use the Gemini 4 model and effort in [MODELS.md](../../../../MODELS.md), escalating to `gemini-4-neon / xhigh` or `gemini-4-carbon` only for unresolved review, diagnosis, or standards conflicts.
+Antigravity subagents (`invoke_subagent` and `.agents/agents/<name>.md`) expose model tiers (`inherit`, `flash_lite`, `flash`, `pro`) without per-subagent effort overrides, and allow passing a tier override at invocation time (for example `flash_lite` for trivial extraction). The tier declared in `.agents/agents/<name>.md` and listed in `MODELS.md` is the authorized Antigravity subagent binding. When running through Antigravity CLI (`agy`) or `/swarm` with explicit model selection, use the Gemini 4 model and effort in `MODELS.md`, escalating to `gemini-4-neon / xhigh` or `gemini-4-carbon` only for unresolved review, diagnosis, or standards conflicts.
 
 Antigravity `commandExecutionPolicy: sandbox` permits workspace writes through `run_command`. Read-only and non-patching Antigravity subagents omit `edit_file` and `write_file` from `tools` and rely on instructions to prevent shell writes.

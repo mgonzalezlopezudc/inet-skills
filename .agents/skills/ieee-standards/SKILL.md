@@ -5,9 +5,11 @@ description: Inspect local IEEE 802.11 and IEEE 802.15.4 standards. Use for exac
 
 # IEEE standards corpus
 
+For linked worktrees run the processor examples from `$HOME/workspace/standards-tools` with absolute archive and output paths. For a self-contained package use its root. Build refreshed indexes only in a fresh scratch directory and keep the shared indexes read-only during lookup.
+
 For INET standards evidence, follow the active checkout's route for deriving tests from a standard. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
-Run from the skill-suite checkout or deployment root. Set `standards_root` to the absolute path of the shared PDF directory, commonly the workspace sibling `inet-standards`, and `pdf` to the selected [edition's filename](references/documents.md). Reuse the shared IEEE index across audits. If only checkout-local standards are available, use their existing index or build once under the ignored `standards/processed` directory.
+Set `standards_root` to the absolute path of the shared PDF directory, commonly the workspace sibling `inet-standards`, and `pdf` to the selected [edition's filename](references/documents.md). Reuse the shared IEEE index across audits. If only checkout-local standards are available, use their existing index or build in scratch space.
 
 ```sh
 ./bin/inet_process_standards status \
@@ -18,13 +20,14 @@ Run from the skill-suite checkout or deployment root. Set `standards_root` to th
 `status` can exit successfully with a missing index. Check for `corpus=ready`, `extractor=fresh` and a `fresh` entry for the requested edition. Use `--pdf` to exclude unrelated PDFs. A build replaces its output corpus, so include all reviewed IEEE sources available in the shared directory when rebuilding. Use a separate output for partial builds or extractor comparisons.
 
 ```sh
+scratch=$(mktemp -d) || exit 1
 ./bin/inet_process_standards build \
-  --standards-dir "$standards_root" --output "$standards_root/processed/ieee" \
+  --standards-dir "$standards_root" --output "$scratch/ieee" \
   --pdf "$standards_root/80211-2016.pdf" --pdf "$standards_root/80211-2024.pdf" \
   --pdf "$standards_root/80211be-2024.pdf" --pdf "$standards_root/802154-2024.pdf"
 ```
 
-Use `get` with an object kind and label or a canonical node ID found by `search`. Use `--document` to disambiguate labels and definitions across editions. `define` performs an exact, case-insensitive lookup.
+For the new build pass `--output "$scratch/ieee"` instead of the shared path below. Use `get` with an object kind and label or a canonical node ID found by `search`. Use `--document` to disambiguate labels and definitions across editions. `define` performs an exact, case-insensitive lookup.
 
 ```sh
 ./bin/inet_process_standards get clause 10.25.2 --document ieee80211-2024 \

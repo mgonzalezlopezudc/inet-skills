@@ -5,7 +5,7 @@ description: Analyze OMNeT++ scalar and vector results with opp_scavetool (expor
 
 # Analyze OMNeT++ results
 
-Use the active checkout's result analysis guide for comparisons and its simulation diagnosis guide for causal claims. [Project guidance discovery](../../references/project-guidance-discovery.md)
+For comparisons, use the consumer project's measurement definitions and observation window. Check its diagnosis guidance before drawing causal conclusions.
 
 Set `input` and `output` to the result file and CSV path. Preview the same filter before exporting. A zero-match export can exit successfully with no result rows.
 

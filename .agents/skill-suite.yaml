@@ -165,7 +165,6 @@ profiles:
       - inet-simulation-run
       - inet-test-conformance-audit
       - inet-unit-tests
-      - janus-standards
       - omnetpp-eventlog-analysis
   wifi:
     extends: [core]
@@ -189,6 +188,8 @@ profiles:
       - inet-branch-rebase
       - inet-branch-rebase-simple
       - inet-opp-repl
+  janus:
+    skills: [janus-standards]
   walkthrough:
     extends: [wifi, results]
     skills: [inet-80211-walkthrough-writer]
@@ -697,7 +698,7 @@ skills:
       display_name: OMNeT++ Event Log Analysis
       short_description: Trace OMNeT++ message and event causality
       default_prompt: Use $omnetpp-eventlog-analysis to reconstruct the scheduling and message-delivery causality behind this simulation behavior.
-    dependencies: [inet-cmdenv-log-analysis]
+    dependencies: []
     required_tools: [rg]
     checkout_requirements:
       required: []

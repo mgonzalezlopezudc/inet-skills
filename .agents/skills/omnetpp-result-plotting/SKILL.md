@@ -5,7 +5,7 @@ description: Create reproducible, non-interactive plots from OMNeT++ .sca and .v
 
 # Plot OMNeT++ results
 
-Use the active checkout's result analysis guide to select the observational unit, reduction, and comparison. [Project guidance discovery](../../references/project-guidance-discovery.md)
+Use the study's observational unit, reduction and comparison rules. Record the run and configuration selection with each figure.
 
 In the matching OMNeT++ Python environment, set `skill_dir` to this skill's directory and `result_file` to a recorded scalar or vector file. The inventory lists vector metadata without materializing sample arrays.
 

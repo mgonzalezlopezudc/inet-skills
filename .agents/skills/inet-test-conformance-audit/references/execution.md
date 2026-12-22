@@ -6,7 +6,7 @@ Preserve each explicit model, effort, speed, context and budget constraint throu
 
 For cost-sensitive pilots, prefer **GPT-6.1 Terra, medium effort** on Codex or **Gemini 4 Hydrogen, medium effort** (`flash` subagent tier) on Antigravity when compatible. For example, an effort-only requirement of High permits Terra High. Prefer Standard speed on Codex when selectable. Verify speed separately through runner controls or telemetry. Report it as unverified when unavailable.
 
-Cover a simple field check, an exchange, and a fixture or edition ambiguity. Verify the clauses, fixture deductions, and verdicts before scaling. For multistep timing or role rules and consequential disagreements, consider the default `inet-reviewer` configuration in [MODELS.md](../../../../MODELS.md) or **GPT-6.2 Sol, medium** on Codex when constrained. Apply the same compatibility checks before switching.
+Cover a simple field check, an exchange, and a fixture or edition ambiguity. Verify the clauses, fixture deductions, and verdicts before scaling. For multistep timing or role rules and consequential disagreements, consider the default `inet-reviewer` configuration in `MODELS.md` when installed or **GPT-6.2 Sol, medium** on Codex when constrained. Apply the same compatibility checks before switching.
 
 Follow the [platform bindings](../../inet-agent-orchestration/references/platform-bindings.md) for dispatch. On Codex, spawn each independent reviewer with `fork_turns="none"`. For the Terra pilot or another authorized setting that differs from the fixed reviewer, give a configurable worker the explicit model, effort, audit instructions and read-only scope. Record the actual model and effort (or subagent tier when the runner exposes tiers only).
 

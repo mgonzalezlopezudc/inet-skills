@@ -5,13 +5,15 @@ description: Retrieve clauses, figures, tables, and references from local FlexRa
 
 # FlexRay standards
 
+For linked worktrees run the processor examples from `$HOME/workspace/standards-tools` with absolute archive and output paths. For a self-contained package use its root. Build refreshed indexes only in a fresh scratch directory and keep the shared indexes read-only during lookup.
+
 | Reviewed PDF | Document ID | Use |
 | --- | --- | --- |
 | `flexray-protocol-3.0.1.pdf` | `flexray-protocol-3.0.1` | PS10 protocol requirements |
 | `flexray-epl-3.0.1.pdf` | `flexray-epl-3.0.1` | EPL10 electrical physical layer requirements |
 | `flexray-protocol-conformance-3.0.1.pdf` | `flexray-protocol-conformance-3.0.1` | PCTS10 test stimuli and expected observations |
 
-Set `standards_root` to the PDF directory and `corpus` to a dedicated FlexRay index. Run from the skills checkout or deployment root using Bash.
+Set `standards_root` to the PDF directory and `corpus` to a dedicated FlexRay index. Use Bash.
 
 ```bash
 sources=(--standards-dir "$standards_root" --output "$corpus"
@@ -21,7 +23,7 @@ sources=(--standards-dir "$standards_root" --output "$corpus"
 ./bin/inet_process_standards status "${sources[@]}"
 ```
 
-Reuse the index when it reports `corpus=ready`, `extractor=fresh` and all three documents are `fresh`. When the index needs rebuilding and all PDFs are available, run `./bin/inet_process_standards build "${sources[@]}"` in the same shell. A build replaces the index.
+Reuse the index when it reports `corpus=ready`, `extractor=fresh` and all three documents are `fresh`. When the index needs rebuilding and all PDFs are available, run `scratch=$(mktemp -d) && ./bin/inet_process_standards build --standards-dir "$standards_root" --output "$scratch/index" "${sources[@]:4}"` in the same shell. Set `corpus="$scratch/index"` for subsequent lookups after a successful build.
 
 ```sh
 ./bin/inet_process_standards get clause 9.3.6 --children --json --document flexray-epl-3.0.1 --output "$corpus"

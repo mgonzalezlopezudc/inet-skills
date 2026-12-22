@@ -5,12 +5,14 @@ description: Retrieve and cite ETSI ITS-G5 Release 2 requirements for radio acce
 
 # ETSI ITS standards
 
+For linked worktrees run the processor examples from `$HOME/workspace/standards-tools` with absolute archive and output paths. For a self-contained package use its root. Build refreshed indexes only in a fresh scratch directory and keep the shared indexes read-only during lookup.
+
 | Reviewed PDF | Document ID |
 | --- | --- |
 | `en_303797v020101p.pdf` | `etsi-en-303797-v2.1.1` |
 | `ts_1038360402v020101p.pdf` | `etsi-ts-103836-4-2-v2.1.1` |
 
-Run from the skill-suite checkout or deployment root using Bash. Set `standards_root` to the PDF directory and `corpus` to the ETSI index. Check it before building.
+Use Bash. Set `standards_root` to the PDF directory and `corpus` to the ETSI index. Check it before building.
 
 ```bash
 sources=(--standards-dir "$standards_root" --output "$corpus"
@@ -19,7 +21,7 @@ sources=(--standards-dir "$standards_root" --output "$corpus"
 ./bin/inet_process_standards status "${sources[@]}"
 ```
 
-Reuse the index when it reports `corpus=ready`, `extractor=fresh` and both documents are `fresh`. When the index needs rebuilding and both PDFs are available, run `./bin/inet_process_standards build "${sources[@]}"` in the same shell. A build replaces the index, so use a dedicated ETSI output path.
+Reuse the index when it reports `corpus=ready`, `extractor=fresh` and both documents are `fresh`. When the index needs rebuilding and both PDFs are available, run `scratch=$(mktemp -d) && ./bin/inet_process_standards build --standards-dir "$standards_root" --output "$scratch/index" "${sources[@]:4}"` in the same shell. Set `corpus="$scratch/index"` for subsequent lookups after a successful build.
 
 ```sh
 ./bin/inet_process_standards search 'channel busy ratio' \

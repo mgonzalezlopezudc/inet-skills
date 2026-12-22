@@ -5,6 +5,8 @@ description: Run INET protocol suites under tests/protocol with opp_run_protocol
 
 # Run INET protocol tests
 
+When the shared `omnetpp-fixture-review` skill is available, use it for the common checks. Apply the INET instructions below within the requested scope.
+
 Use the checkout's gate and standard-derived testing guides and the protocol harness `AUTHORING.md`. [Project guidance discovery](../../references/project-guidance-discovery.md)
 
 ## Check the active implementation

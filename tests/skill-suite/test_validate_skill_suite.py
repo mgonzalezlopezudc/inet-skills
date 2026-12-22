@@ -315,6 +315,18 @@ class SkillSuiteValidatorTest(unittest.TestCase):
                     if roles and directory_name == ".codex/agents":
                         self.assertNotIn("trust_level", (output / ".codex/config.toml").read_text())
 
+    def test_component_selection(self):
+        for mode in ("full", "skills", "codex", "antigravity"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "deployment"
+                _, errors = PACKAGER.package_profile(
+                    root=ROOT, profile_name="default", output=output, project_root=None, components=mode)
+                self.assertEqual([], errors)
+                self.assertEqual((output / ".codex/config.toml").exists(), mode in ("full", "codex"))
+                self.assertEqual((output / ".agents/agents").exists(), mode in ("full", "antigravity"))
+                self.assertEqual((output / "MODELS.md").exists(), mode != "skills")
+                self.assertTrue((output / ".agents/scripts/normalize_verification.py").is_file())
+
     def test_packaged_standards_status_examples_work_without_installation(self):
         manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
         with tempfile.TemporaryDirectory() as directory:
@@ -327,13 +339,18 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             (tools / "python3").symlink_to(sys.executable)
             env = dict(PATH=str(tools), standards_root=directory, pdf="80211-2024.pdf",
                        corpus=str(Path(directory) / "missing"))
+            self.assertFalse((output / ".agents/skills/janus-standards").exists())
+            legacy = Path(directory) / "janus"
+            _, errors = PACKAGER.package_profile(root=ROOT, profile_name="janus", output=legacy, project_root=None)
+            self.assertEqual([], errors)
             for name in ("ieee-standards", "flexray-standards", "etsi-its-standards", "janus-standards"):
                 with self.subTest(skill=name):
-                    skill = (output / ".agents/skills" / name / "SKILL.md").read_text()
+                    base = legacy if name == "janus-standards" else output
+                    skill = (base / ".agents/skills" / name / "SKILL.md").read_text()
                     command = next(block for block in re.findall(r"^```(?:ba)?sh\n(.*?)^```", skill, re.M | re.S)
                                    if "inet_process_standards status" in block)
                     result = subprocess.run([shutil.which("bash"), "-euc", command], env=env,
-                                            cwd=output, capture_output=True, text=True)
+                                            cwd=base, capture_output=True, text=True)
                     self.assertEqual(0, result.returncode, result.stderr)
                     self.assertIn("corpus=missing", result.stdout)
                     self.assertIn("source_error", result.stdout)

@@ -806,7 +806,10 @@ def skill_files(root: Path, manifest: dict, name: str) -> set[Path]:
     return files
 
 
-def deployment_inventory(root: Path, manifest: dict, skills: set[str]) -> set[Path]:
+COMPONENTS = ("full", "skills", "codex", "antigravity")
+
+
+def deployment_inventory(root: Path, manifest: dict, skills: set[str], components: str = "full") -> set[Path]:
     resources = set(manifest["shared_resources"])
     resources.update(manifest["verification_results"][key] for key in ("schema", "adapter"))
     files = specialist_files(manifest, skills)
@@ -814,6 +817,14 @@ def deployment_inventory(root: Path, manifest: dict, skills: set[str]) -> set[Pa
         files.update(skill_files(root, manifest, name))
         resources.update(manifest["skills"][name].get("deployment_files", []))
     files.update(map(Path, resources))
+    if components not in COMPONENTS:
+        raise ValueError(f"unknown deployment components: {components}")
+    if components not in ("full", "codex"):
+        files = {p for p in files if p.parts[0] != ".codex"}
+    if components not in ("full", "antigravity"):
+        files = {p for p in files if p.parts[:2] != (".agents", "agents")}
+    if components == "skills":
+        files.discard(Path("MODELS.md"))
     return files
 
 
@@ -913,7 +924,11 @@ def validate_deployment_artifacts(
             return None
         if record.get("skills") != sorted(declared) or record.get("manifest_version") != manifest["version"]:
             validation.error(f"deployment record differs from profile {profile}")
-        expected = deployment_inventory(root, manifest, declared)
+        components = record.get("components", "full")
+        if components not in COMPONENTS:
+            validation.error("unknown deployment components")
+            return None
+        expected = deployment_inventory(root, manifest, declared, components)
         actual = {p.relative_to(path) for p in path.rglob("*") if p.is_file()} - {record_path}
         for relative in sorted(expected - actual):
             validation.error(f"missing deployed file: {relative}")

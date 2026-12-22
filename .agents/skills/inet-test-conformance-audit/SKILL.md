@@ -5,6 +5,8 @@ description: Audit existing INET tests against protocol standards and assess the
 
 # INET test conformance audit
 
+When the shared `simulation-conformance-review` skill is available, use it for the common checks. Apply the INET instructions below within the requested scope.
+
 1. **Freeze the inventory.** Pin the INET checkout and full revision. Identify what the user counts as a test (file, case, or configuration) and which model profiles and standard editions are in scope. Use the same revision for the test, shared harness, and configuration. Discover the applicable derivation and evidence routes through [project guidance discovery](../../references/project-guidance-discovery.md). Include tests by behavior as well as by filename when auditing a protocol family. Record exclusions and explain how compound test files are counted.
 2. **State the requirement independently.** Find the primary normative source and follow its definitions, exceptions, edition changes, and capability or negotiation conditions. State the role, trigger, preconditions, and required observable result. A permission, recommendation, illustrative vector, or unsupported optional feature needs separate treatment. For Wi-Fi, load `ieee-standards` and use the [Wi-Fi checks](references/wifi.md).
 3. **Read the executable check.** Identify the actual stimulus, comparison, and observation site. Resolve the relevant INI/NED precedence and parameter values with `inet-ned-ini-analysis`. Check the test harness semantics, configuration variants, and whether a shared helper bypasses the production behavior or supplies both result and expected value. Trace only enough production code to establish the observation boundary. The implementation is not the source of the expected result.

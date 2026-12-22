@@ -1,0 +1,13 @@
+{
+  "family": "inet",
+  "manifest": ".agents/skill-suite.yaml",
+  "profiles": {
+    "inet-default": "default",
+    "inet-walkthrough": "walkthrough"
+  },
+  "shared": [
+    "simulation-conformance-review",
+    "omnetpp-fixture-review",
+    "omnetpp-run-checks"
+  ]
+}
