@@ -16,18 +16,18 @@ standards_root=${standards_root:-"$PWD/../ardora-standards"}
 corpus=${corpus:-"$standards_root/processed/janus"}
 sources=(--standards-dir "$standards_root" --output "$corpus"
   --pdf "$standards_root/ANEP-87 EDA V2 E.pdf")
-./bin/inet_process_standards status "${sources[@]}"
+./bin/process-standards status "${sources[@]}"
 ```
 
 Reuse a ready corpus with a fresh extractor and all 108 pages fresh. The profile checks the SHA-256 digest of the reviewed English PDF. A source mismatch requires checking the replacement PDF, even if its cover and page count match. A generated file checksum mismatch can be repaired by an ordinary build.
 
-Queries, including `lint`, verify the generated files before returning results. To create or refresh the index, run `scratch=$(mktemp -d) && ./bin/inet_process_standards build --standards-dir "$standards_root" --output "$scratch/index" "${sources[@]:4}"` in the same shell. Set `corpus="$scratch/index"` for subsequent lookups after a successful build.
+Queries, including `lint`, verify the generated files before returning results. To create or refresh the index, run `scratch=$(mktemp -d) && ./bin/process-standards build --standards-dir "$standards_root" --output "$scratch/index" "${sources[@]:4}"` in the same shell. Set `corpus="$scratch/index"` for subsequent lookups after a successful build.
 
 ```bash
 target=(--document anep-87-a-v2 --output "$corpus")
-./bin/inet_process_standards get clause 2.1.11 "${target[@]}"
-./bin/inet_process_standards get table III "${target[@]}"
-./bin/inet_process_standards get clause D.002.08 --children --json "${target[@]}"
+./bin/process-standards get clause 2.1.11 "${target[@]}"
+./bin/process-standards get table III "${target[@]}"
+./bin/process-standards get clause D.002.08 --children --json "${target[@]}"
 ```
 
 | Question | Lookup |

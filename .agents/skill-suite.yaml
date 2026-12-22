@@ -218,12 +218,12 @@ skills:
       short_description: Navigate IEEE 802.11 and 802.15.4 standards
       default_prompt: Use $ieee-standards to retrieve the relevant IEEE text. Verify the edition, clauses, objects, definitions, and cross-references. Cite the verified material.
     dependencies: []
-    required_tools: &standards_tools [inet_process_standards, python3, pdfinfo, pdftotext]
+    required_tools: &standards_tools [process-standards, python3, pdfinfo, pdftotext]
     checkout_requirements:
       required: []
       optional: [standards]
     deployment_files: &standards_processor_files
-      - bin/inet_process_standards
+      - bin/process-standards
       - python/inet/standards/corpus.py
       - python/inet/standards/index.py
       - python/inet/standards/main.py

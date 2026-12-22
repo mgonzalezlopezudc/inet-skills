@@ -20,14 +20,14 @@ sources=(--standards-dir "$standards_root" --output "$corpus"
   --pdf "$standards_root/flexray-protocol-3.0.1.pdf"
   --pdf "$standards_root/flexray-epl-3.0.1.pdf"
   --pdf "$standards_root/flexray-protocol-conformance-3.0.1.pdf")
-./bin/inet_process_standards status "${sources[@]}"
+./bin/process-standards status "${sources[@]}"
 ```
 
-Reuse the index when it reports `corpus=ready`, `extractor=fresh` and all three documents are `fresh`. When the index needs rebuilding and all PDFs are available, run `scratch=$(mktemp -d) && ./bin/inet_process_standards build --standards-dir "$standards_root" --output "$scratch/index" "${sources[@]:4}"` in the same shell. Set `corpus="$scratch/index"` for subsequent lookups after a successful build.
+Reuse the index when it reports `corpus=ready`, `extractor=fresh` and all three documents are `fresh`. When the index needs rebuilding and all PDFs are available, run `scratch=$(mktemp -d) && ./bin/process-standards build --standards-dir "$standards_root" --output "$scratch/index" "${sources[@]:4}"` in the same shell. Set `corpus="$scratch/index"` for subsequent lookups after a successful build.
 
 ```sh
-./bin/inet_process_standards get clause 9.3.6 --children --json --document flexray-epl-3.0.1 --output "$corpus"
-./bin/inet_process_standards get bibliography EPL10 --document flexray-protocol-3.0.1 --output "$corpus"
+./bin/process-standards get clause 9.3.6 --children --json --document flexray-epl-3.0.1 --output "$corpus"
+./bin/process-standards get bibliography EPL10 --document flexray-protocol-3.0.1 --output "$corpus"
 ```
 
 For an unresolved citation to an indexed document, look up the target using its own `--document` value. EPLAN10 and PLCT10 are companion documents outside these profiles.

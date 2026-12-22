@@ -95,7 +95,7 @@ ISO_SUBCLAUSE_RE = re.compile(
 )
 ISO_PRINTED_PAGE_OFFSET = 7
 ITU_SECTION_NUMBER = r"\d+(?:\.\d+)*"
-ITU_CLAUSE_LABEL = rf"A[1-8]-{ITU_SECTION_NUMBER}"
+ITU_CLAUSE_LABEL = rf"A[1-9]-{ITU_SECTION_NUMBER}"
 ITU_CLAUSE_RE = re.compile(rf"^({ITU_CLAUSE_LABEL})(?![.\d])[ \t]*([A-Z].*)$")
 ITU_ANNEX_RE = re.compile(r"^[ \t]+Annex ([1-8])[ \t]*$")
 ITU_CAPTION_RE = re.compile(
@@ -983,11 +983,57 @@ def select_janus_pages(document: StandardDocument, full_pages: list[tuple[int, s
     return StructureAnalysis(document, text, detected, occurrences, nodes, diagnostics)
 
 
+def _outline_headings(document, lines, outline):
+    """Anchor reviewed publisher bookmarks to actual lines in the layout text."""
+    by_page = defaultdict(list)
+    for line in lines:
+        by_page[line.page.number].append(line)
+    found = []
+    annex = None
+    pattern = re.compile(
+        r"(Annex \d+|A\d+-\d+(?:\.\d+)*|\d+(?:\.\d+)*|Appendix [A-Z]|"
+        r"APPENDIX 18|Scope|Acknowledgments|Authors' Addresses)(?:\.|[A-Z]|\s|$)"
+    )
+    for page, heading in outline:
+        match = pattern.match(heading)
+        if not match or page not in by_page:
+            continue
+        printed = match[1]
+        label = printed
+        if printed.startswith("Annex "):
+            annex = label = "A" + printed.split()[1]
+        elif printed.startswith(("Appendix ", "APPENDIX ")):
+            label = printed.split()[1]
+        elif annex and printed[0].isdigit():
+            label = f"{annex}-{printed}"
+        elif printed in ("Scope", "Acknowledgments", "Authors' Addresses"):
+            label = printed.lower().replace("'", "").replace(" ", "-")
+
+        # M.2092-2 sometimes joins a title to its number, and sometimes
+        # prints a dotted contents entry on the same page as the heading.
+        anchor = re.compile(r"^\s*" + re.escape(printed) + r"(?:\.(?!\d)|[A-Z]|\s|$)")
+        matches = [line for line in by_page[page] if "..." not in line.text and anchor.match(line.text)]
+        if len(matches) != 1:
+            raise ValueError(f"{document.document_id} page {page}: {len(matches)} anchors for {printed}")
+        title = heading[len(printed):].lstrip(". –") or printed
+        found.append(_layout_heading(
+            document, matches[0], NodeKind.CLAUSE, label, title,
+            annex=printed.startswith(("Annex ", "Appendix ", "APPENDIX ")),
+        ))
+    if document.document_id.startswith("itu-r-"):
+        recommends, = (line for line in lines if line.text.strip() == "recommends")
+        found.append(_layout_heading(document, recommends, NodeKind.CLAUSE, "recommends", "recommends"))
+    if not found or len({item.candidate.label for item in found}) != len(found):
+        raise ValueError(f"{document.document_id}: missing or duplicate outline labels")
+    return tuple(sorted(found, key=lambda item: item.candidate.span.start_offset))
+
+
 def analyze_structure(
     document: StandardDocument,
     pages: Iterable[tuple[int, str]],
     *,
     contents_pages: Iterable[tuple[int, str]] | None = None,
+    outline: Iterable[tuple[int, str]] | None = None,
     tiny_node_characters: int = 20,
     oversized_node_characters: int = 200_000,
 ) -> StructureAnalysis:
@@ -1005,12 +1051,14 @@ def analyze_structure(
     is_itu = document.document_id.startswith("itu-r-")
     is_iso = document.document_id == "iso-11898-1-2024"
     is_janus = document.document_id == "anep-87-a-v2"
-    split_object_prose = is_itu or is_iso or is_janus
+    split_object_prose = is_itu or is_iso or is_janus or outline is not None
     page_runs: dict[int, int] = {}
     if split_object_prose:
         for page in page_records:
             page_runs[page.number] = page_runs.get(page.number - 1, page.number)
-    if is_flexray or is_iso:
+    if outline is not None:
+        detected = _outline_headings(document, lines, outline)
+    elif is_flexray or is_iso:
         if contents_pages is None:
             contents_pages = ((page.number, page.text) for page in page_records if page.region == PageRegion.INDEX)
         headings = _iso_headings if is_iso else _flexray_headings

@@ -63,7 +63,39 @@ IEEE_80211_2024_PDF = "80211-2024.pdf"
 LEGACY_IEEE_80211_2024_PDF = "80211ax-2024.pdf"
 ISO_11898_1_2024_ID = "iso-11898-1-2024"
 ISO_11898_1_2024_PDF = "ISO_11898-1-2024_ed.3_id.86384_Publication_PDF_(en).pdf"
+RR_VOLUME_2 = "itu-radio-regulations-2024-volume-2"
+APPENDIX_18_PAGES = tuple(range(332, 338))
+
+# Each reviewed PDF has a fixed digest, bookmark count and indexed heading
+# count. Front matter and out-of-scope appendices explain the difference.
+OUTLINE_SOURCES = {
+    "itu-r-m2092-2": ("3203b66127ef69a25ae9fbac995702fb947d67feaec30bb812381c36d448523b", 346, 344),
+    "itu-r-m1371-5": ("51227da7b51e94d301ebfce8c2cd94f3b1e00763f803fa13c7e9ade86126550c", 273, 272),
+    "itu-r-m1084-5": ("0b27ab61791f5099a6128db4fb6c12ba481892465dab7e53d2c54febf615b542", 15, 14),
+    "itu-radio-regulations-2024-volume-2": ("764d42e06ad8a6ee01a3c0cb609539555cb158eb6e054b966e066ed37686b6ac", 64, 1),
+    "rfc9171": ("7f3d6592f8ab3158121ccee4d90f9038a2e96fcc262d638958c9c7c18d2ce6f8", 73, 67),
+    "rfc9174": ("b4a5f15084c66925ee772625a8d1fb73739c2a9167c8e47285b7ef68f7ebf7c1", 87, 81),
+}
+
 DOCUMENT_PROFILES = {
+    "itu-r-m2092-2.pdf": DocumentProfile(
+        "itu-r-m2092-2", "Recommendation ITU-R M.2092-2", "02/2026", DocumentKind.BASE_STANDARD,
+    ),
+    "itu-r-m1371-5.pdf": DocumentProfile(
+        "itu-r-m1371-5", "Recommendation ITU-R M.1371-5", "02/2014", DocumentKind.BASE_STANDARD,
+    ),
+    "itu-r-m1084-5.pdf": DocumentProfile(
+        "itu-r-m1084-5", "Recommendation ITU-R M.1084-5", "03/2012", DocumentKind.BASE_STANDARD,
+    ),
+    "itu-radio-regulations-2024-volume-2.pdf": DocumentProfile(
+        "itu-radio-regulations-2024-volume-2", "ITU Radio Regulations Volume 2, Appendix 18", "2024", DocumentKind.BASE_STANDARD,
+    ),
+    "rfc9171.pdf": DocumentProfile(
+        "rfc9171", "RFC 9171 Bundle Protocol Version 7", "January 2022", DocumentKind.BASE_STANDARD,
+    ),
+    "rfc9174.pdf": DocumentProfile(
+        "rfc9174", "RFC 9174 TCP Convergence-Layer Protocol Version 4", "January 2022", DocumentKind.BASE_STANDARD,
+    ),
     "ANEP-87 EDA V2 E.pdf": DocumentProfile(
         document_id="anep-87-a-v2",
         title="NATO ANEP-87 Digital Underwater Signalling Standard for Network Node Discovery & Interoperability",
@@ -446,7 +478,10 @@ def extract_pdf_pages(
             )
         for page_index, number in enumerate(range(start, end + 1)):
             text = segment_pages[page_index]
-            if is_etsi:
+            if document_id in OUTLINE_SOURCES:
+                if document_id.startswith("itu-"):
+                    text = text.translate(ITU_SYMBOLS)
+            elif is_etsi:
                 # Remove running headers and footers while preserving body alignment.
                 lines = text.splitlines()
                 text = "\n".join(
@@ -507,6 +542,18 @@ def extract_pdf_pages(
     return extracted
 
 
+def publisher_outline(path: Path, document_id: str) -> tuple[tuple[int, str], ...]:
+    # Poppler emits the entire outline even when rendering just the cover.
+    xml = run_command(["pdftohtml", "-xml", "-i", "-stdout", "-f", "1", "-l", "1", str(path)])
+    items = tuple(
+        (int(item.attrib["page"]), " ".join((item.text or "").split()))
+        for item in ET.fromstring(xml.stdout).iter("item")
+    )
+    if len(items) != OUTLINE_SOURCES[document_id][1]:
+        raise ValueError(f"{path.name}: incomplete PDF outline ({len(items)} bookmarks)")
+    return items
+
+
 def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.ExtractionRecord:
     document_ids = {document.document_id for document in documents}
     has_itu = any(document_id.startswith("itu-r-") for document_id in document_ids)
@@ -515,6 +562,10 @@ def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.Extr
         version += "+anep-87.4"
     if ISO_11898_1_2024_ID in document_ids:
         version += "+iso-11898-1.7"
+    extra_tools = ()
+    if document_ids.intersection(OUTLINE_SOURCES):
+        version += "+outline.1"
+        extra_tools = (("pdftohtml", tool_version("pdftohtml")),)
     return corpus.ExtractionRecord(
         implementation=EXTRACTOR_IMPLEMENTATION,
         version=version,
@@ -523,6 +574,7 @@ def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.Extr
             ("pdftotext", tool_version("pdftotext")),
             ("pdfinfo", tool_version("pdfinfo")),
             ("sqlite", sqlite3.sqlite_version),
+            *extra_tools,
         ),
     )
 
@@ -573,11 +625,18 @@ def expected_document(
         if " ".join(cover.split()) != expected_cover:
             raise ValueError(f"{path.name}: PDF cover does not match {profile.title} v{profile.revision}")
     source_sha256 = corpus.sha256_file(path)
+    if profile.document_id in OUTLINE_SOURCES:
+        if source_sha256 != OUTLINE_SOURCES[profile.document_id][0]:
+            raise ValueError(f"{path.name}: SHA-256 does not match the reviewed publisher PDF")
+        selection = APPENDIX_18_PAGES if profile.document_id == RR_VOLUME_2 else None
+        if requested_pages is not None and requested_pages != selection:
+            raise ValueError(f"{path.name}: omit --pages to use the reviewed outline coverage")
+        requested_pages = selection
     if profile.document_id == "anep-87-a-v2" and source_sha256 != JANUS_SOURCE_SHA256:
         raise ValueError(f"{path.name}: SHA-256 {source_sha256} does not match the reviewed ANEP-87 PDF")
     return StandardDocument(
         document_id=profile.document_id,
-        title=(profile.title if profile.cover_title or profile.document_id == ISO_11898_1_2024_ID
+        title=(profile.title if profile.document_id in OUTLINE_SOURCES or profile.cover_title or profile.document_id == ISO_11898_1_2024_ID
                else information.get("Title") or profile.title),
         revision=profile.revision,
         kind=profile.kind,
@@ -674,7 +733,12 @@ def build(
                 path, document.extracted_pdf_pages, document.pdf_page_count
             )
             contents_end = profile_for_pdf(path).contents_end_page
-            if contents_end is None:
+            if document.document_id in OUTLINE_SOURCES:
+                outline = publisher_outline(path, document.document_id)
+                analysis = analyze_structure(document, pages, outline=outline)
+                if len(analysis.nodes) != OUTLINE_SOURCES[document.document_id][2]:
+                    raise ValueError(f"{path.name}: unexpected heading count ({len(analysis.nodes)})")
+            elif contents_end is None:
                 analysis = analyze_structure(document, pages)
             else:
                 contents_start = 4 if document.document_id == ISO_11898_1_2024_ID else 3
@@ -686,7 +750,14 @@ def build(
                 analysis = analyze_structure(document, pages, contents_pages=contents)
             analyses[document.document_id] = analysis
             pages_by_document[document.document_id] = pages
-        analyses, references_by_document = analyze_semantics(analyses)
+        # Outline profiles provide clause anchors only. Other editions' reference
+        # and definition grammars would produce misleading links here.
+        enriched, references_by_document = analyze_semantics({
+            key: value for key, value in analyses.items() if key not in OUTLINE_SOURCES
+        })
+        analyses.update(enriched)
+        for key in analyses.keys() & OUTLINE_SOURCES.keys():
+            references_by_document[key] = ()
         for document in documents:
             _write_analysis(
                 transaction.layout,
@@ -881,6 +952,8 @@ def status(
         elif saved.source_sha256 != document.source_sha256:
             state = "stale"
         elif extractor_state == "stale":
+            state = "stale"
+        elif document.document_id in OUTLINE_SOURCES and saved.extracted_pdf_pages != document.extracted_pdf_pages:
             state = "stale"
         elif saved.extracted_pdf_pages is not None:
             state = "partial"

@@ -12,7 +12,7 @@ For INET standards evidence, follow the active checkout's route for deriving tes
 Set `standards_root` to the absolute path of the shared PDF directory, commonly the workspace sibling `inet-standards`, and `pdf` to the selected [edition's filename](references/documents.md). Reuse the shared IEEE index across audits. If only checkout-local standards are available, use their existing index or build in scratch space.
 
 ```sh
-./bin/inet_process_standards status \
+./bin/process-standards status \
   --standards-dir "$standards_root" --output "$standards_root/processed/ieee" \
   --pdf "$standards_root/$pdf"
 ```
@@ -21,7 +21,7 @@ Set `standards_root` to the absolute path of the shared PDF directory, commonly 
 
 ```sh
 scratch=$(mktemp -d) || exit 1
-./bin/inet_process_standards build \
+./bin/process-standards build \
   --standards-dir "$standards_root" --output "$scratch/ieee" \
   --pdf "$standards_root/80211-2016.pdf" --pdf "$standards_root/80211-2024.pdf" \
   --pdf "$standards_root/80211be-2024.pdf" --pdf "$standards_root/802154-2024.pdf"
@@ -30,7 +30,7 @@ scratch=$(mktemp -d) || exit 1
 For the new build pass `--output "$scratch/ieee"` instead of the shared path below. Use `get` with an object kind and label or a canonical node ID found by `search`. Use `--document` to disambiguate labels and definitions across editions. `define` performs an exact, case-insensitive lookup.
 
 ```sh
-./bin/inet_process_standards get clause 10.25.2 --document ieee80211-2024 \
+./bin/process-standards get clause 10.25.2 --document ieee80211-2024 \
   --output "$standards_root/processed/ieee" --json
 ```
 

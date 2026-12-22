@@ -232,7 +232,7 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             self.assertTrue(any("undeclared skill file" in e and "scratch.log" in e for e in errors), errors)
             self.assertFalse(output.exists())
             scratch.unlink()
-            (root / "bin/inet_process_standards").chmod(0o644)
+            (root / "bin/process-standards").chmod(0o644)
             _, errors = PACKAGER.package_profile(
                 root=root, profile_name="default", output=output, project_root=None)
             self.assertTrue(any("not executable" in e for e in errors), errors)
@@ -354,7 +354,7 @@ class SkillSuiteValidatorTest(unittest.TestCase):
                     base = legacy if name == "janus-standards" else output
                     skill = (base / ".agents/skills" / name / "SKILL.md").read_text()
                     command = next(block for block in re.findall(r"^```(?:ba)?sh\n(.*?)^```", skill, re.M | re.S)
-                                   if "inet_process_standards status" in block)
+                                   if "process-standards status" in block)
                     result = subprocess.run([shutil.which("bash"), "-euc", command], env=env,
                                             cwd=base, capture_output=True, text=True)
                     self.assertEqual(0, result.returncode, result.stderr)
@@ -384,7 +384,7 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             _, errors = PACKAGER.package_profile(root=ROOT, profile_name="core", output=output, project_root=None)
             self.assertEqual([], errors)
             missing = [".agents/scripts/normalize_verification.py", ".agents/schemas/verification-result-v1.schema.json",
-                       ".agents/skills/inet-unit-tests/agents/openai.yaml", "bin/inet_process_standards"]
+                       ".agents/skills/inet-unit-tests/agents/openai.yaml", "bin/process-standards"]
             for name in missing:
                 (output / name).unlink()
             (output / ".codex/agents/extra.toml").touch()

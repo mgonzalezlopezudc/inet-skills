@@ -21,7 +21,7 @@ except ImportError:
 CORPUS_FORMAT = "inet-standards-corpus"
 CORPUS_FORMAT_VERSION = 2
 MANIFEST_FILENAME = "corpus.json"
-REBUILD_INSTRUCTION = "rebuild the standards corpus with inet_process_standards build"
+REBUILD_INSTRUCTION = "rebuild the standards corpus with process-standards build"
 
 
 class CorpusError(RuntimeError):

@@ -164,7 +164,7 @@ Attach scope, mode, configuration, run, seed, and artifact paths when applicable
 In a linked worktree, resolve the installed command and run the skill examples from the processor checkout. In a standalone package, use the package root.
 
 ```bash
-processor=$(command -v inet_process_standards) && cd "$(dirname "$(realpath "$processor")")/.."
+processor=$(command -v process-standards) && cd "$(dirname "$(realpath "$processor")")/.."
 ```
 
 Use absolute archive and output paths. Keep shared indexes read-only during lookup. Build refreshed indexes in a fresh scratch directory.

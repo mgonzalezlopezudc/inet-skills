@@ -24,6 +24,50 @@ def analyze(*body_pages):
     return structure.analyze_structure(document, enumerate(body_pages, 1))
 
 
+class PublisherOutlineTest(unittest.TestCase):
+    def analyze(self, key, text, *titles):
+        document = model.StandardDocument(
+            document_id=key, title=key, revision="test",
+            kind=model.DocumentKind.BASE_STANDARD, source_path=f"{key}.pdf",
+            source_sha256="b" * 64, pdf_page_count=1,
+        )
+        return structure.analyze_structure(
+            document, [(1, text)], outline=[(1, title) for title in titles],
+        ).nodes
+
+    def test_annex_labels_and_dotted_contents(self):
+        nodes = self.analyze(
+            "itu-r-m1371-5", "recommends\nAnnex 9\n1 Example ... 5\n1 Example\nBody",
+            "Annex 9", "1 Example",
+        )
+        self.assertEqual([node.label for node in nodes], ["recommends", "A9", "A9-1"])
+        self.assertEqual(nodes[-1].parent_id, "itu-r-m1371-5:clause:A9")
+
+    def test_rfc_anchors(self):
+        nodes = self.analyze("rfc9171", "4. Blocks\n4.1. Data\nAppendix A. Changes",
+                             "4. Blocks", "4.1. Data", "Appendix A. Changes")
+        self.assertEqual(nodes[1].parent_id, "rfc9171:clause:4")
+        self.assertEqual(nodes[-1].label, "A")
+        for text in ["4.1. Other", "4. Title\n4. Title"]:
+            with self.assertRaisesRegex(ValueError, "anchors"):
+                self.analyze("rfc9171", text, "4. Title")
+
+    def test_reviewed_pdf_and_appendix_scope(self):
+        with tempfile.TemporaryDirectory() as directory:
+            key = processor.RR_VOLUME_2
+            path = Path(directory) / f"{key}.pdf"
+            path.touch()
+            with mock.patch.object(processor, "pdfinfo", return_value={"Pages": "811"}):
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
+                    processor.expected_document(path, None)
+                with mock.patch.object(processor.corpus, "sha256_file",
+                                       return_value=processor.OUTLINE_SOURCES[key][0]):
+                    document = processor.expected_document(path, None)
+                    self.assertEqual(document.extracted_pdf_pages, tuple(range(332, 338)))
+                    with self.assertRaisesRegex(ValueError, "omit --pages"):
+                        processor.expected_document(path, (331, 332))
+
+
 class ItuStandardsTest(unittest.TestCase):
     def test_profile_requires_the_reviewed_edition(self):
         profile = processor.profile_for_pdf(Path(f"{DOCUMENT}.pdf"))
