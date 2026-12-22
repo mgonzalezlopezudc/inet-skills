@@ -5,7 +5,7 @@ description: Retrieve clauses, figures, tables, and references from local FlexRa
 
 # FlexRay standards
 
-For linked worktrees run the processor examples from `$HOME/workspace/standards-tools` with absolute archive and output paths. For a self-contained package use its root. Build refreshed indexes only in a fresh scratch directory and keep the shared indexes read-only during lookup.
+For linked worktrees run the examples from the installed `standards-tools` checkout with absolute archive and output paths. Find its `bin` directory with `dirname "$(realpath "$(command -v inet_process_standards)")"`. For a self-contained package use its root. Build refreshed indexes only in a fresh scratch directory and keep the shared indexes read-only during lookup.
 
 | Reviewed PDF | Document ID | Use |
 | --- | --- | --- |

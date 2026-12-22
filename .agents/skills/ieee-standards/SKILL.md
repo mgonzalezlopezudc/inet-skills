@@ -5,7 +5,7 @@ description: Inspect local IEEE 802.11 and IEEE 802.15.4 standards. Use for exac
 
 # IEEE standards corpus
 
-For linked worktrees run the processor examples from `$HOME/workspace/standards-tools` with absolute archive and output paths. For a self-contained package use its root. Build refreshed indexes only in a fresh scratch directory and keep the shared indexes read-only during lookup.
+For linked worktrees run the examples from the installed `standards-tools` checkout with absolute archive and output paths. Find its `bin` directory with `dirname "$(realpath "$(command -v inet_process_standards)")"`. For a self-contained package use its root. Build refreshed indexes only in a fresh scratch directory and keep the shared indexes read-only during lookup.
 
 For INET standards evidence, follow the active checkout's route for deriving tests from a standard. [Project guidance discovery](../../references/project-guidance-discovery.md)
 

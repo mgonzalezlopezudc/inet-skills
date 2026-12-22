@@ -5,14 +5,14 @@ description: Verify JANUS underwater acoustic signalling, packet formats, channe
 
 # JANUS standards
 
-For linked worktrees run the processor examples from `$HOME/workspace/standards-tools` with absolute archive and output paths. For a self-contained package use its root. Build refreshed indexes only in a fresh scratch directory and keep the shared indexes read-only during lookup.
+For linked worktrees run the examples from the installed `standards-tools` checkout with absolute archive and output paths. Find its `bin` directory with `dirname "$(realpath "$(command -v inet_process_standards)")"`. For a self-contained package use its root. Build refreshed indexes only in a fresh scratch directory and keep the shared indexes read-only during lookup.
 
 Use the February 2024 publication for Edition A Version 2. The letter on PDF page 3 identifies changes from Version 1. Check Annex E before applying historical values. The publication edition and the packet version field are separate.
 
 Use Bash. Override the defaults for a different archive or dedicated JANUS index.
 
 ```bash
-standards_root=${standards_root:-"$HOME/workspace/ardora-standards"}
+standards_root=${standards_root:-"$PWD/../ardora-standards"}
 corpus=${corpus:-"$standards_root/processed/janus"}
 sources=(--standards-dir "$standards_root" --output "$corpus"
   --pdf "$standards_root/ANEP-87 EDA V2 E.pdf")
