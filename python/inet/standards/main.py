@@ -9,10 +9,10 @@ from pathlib import Path
 
 try:
     from . import processor
-    from .model import NodeKind
+    from .model import NodeKind, canonical_node_id
 except ImportError:
     import processor
-    from model import NodeKind
+    from model import NodeKind, canonical_node_id
 
 
 STRUCTURAL_KINDS = tuple(kind.value for kind in NodeKind)
@@ -55,6 +55,15 @@ def create_parser() -> argparse.ArgumentParser:
     add_common_options(status_parser)
     status_parser.add_argument("--pdf", "--source", action="append", default=None)
     status_parser.add_argument("--json", action="store_true")
+
+    clauses_parser = subparsers.add_parser(
+        "check-clauses", help="verify exact clauses in fresh indexes and print their node IDs"
+    )
+    clauses_parser.add_argument(
+        "--clause", nargs=4, action="append", required=True,
+        metavar=("SOURCE", "INDEX", "DOCUMENT", "LABEL"),
+        help="source file, corpus directory, document ID and clause label (repeatable)",
+    )
 
     lint_parser = subparsers.add_parser("lint", help="report corpus diagnostics")
     add_common_options(lint_parser)
@@ -255,6 +264,32 @@ def print_json_or(value, json_output: bool, plain_printer) -> None:
         plain_printer(value)
 
 
+def check_clause(source: str, index: str, document_id: str, label: str) -> str:
+    """Apply the same freshness checks to each source before querying its index."""
+    state = processor.status(output_dir=Path(index), pdfs=[source])
+    if state["source_errors"]:
+        raise ValueError(f"{source}: {state['source_errors'][0]['error']}")
+    if state["corpus_state"] != "ready" or state["extractor_state"] != "fresh":
+        reason = state["corpus_error"] or f"extractor={state['extractor_state']}"
+        raise ValueError(f"{index}: index unavailable or stale ({reason})")
+    document, = state["documents"]
+    # Status reports the source page count. Compare the archived count too.
+    recorded = [item for item in state["manifest"]["documents"] if item["document_id"] == document_id]
+    # Appendix 18 is the only reviewed partial profile.
+    appendix = document_id == processor.RR_VOLUME_2
+    expected_pages = list(processor.APPENDIX_18_PAGES) if appendix else None
+    if (document["document_id"] != document_id
+            or len(recorded) != 1 or recorded[0]["pdf_page_count"] != document["pdf_page_count"]
+            or document["state"] != ("partial" if appendix else "fresh")
+            or document["extracted_pdf_pages"] != expected_pages
+            or (appendix and document["pdf_page_count"] != 811)):
+        raise ValueError(f"{source}: expected current index and reviewed coverage for {document_id}")
+    item = processor.get(output_dir=Path(index), document_id=document_id, kind="clause", label=label)
+    if item["node_id"] != canonical_node_id(document_id, NodeKind.CLAUSE, label):
+        raise ValueError(f"{source}: wrong document or clause for {label}")
+    return item["node_id"]
+
+
 def main(argv=None) -> int:
     args = create_parser().parse_args(argv)
     try:
@@ -274,6 +309,10 @@ def main(argv=None) -> int:
                 pdfs=args.pdf,
             )
             print_json_or(result, args.json, print_status)
+        elif args.command == "check-clauses":
+            # Report success only after every requested clause has passed.
+            nodes = [check_clause(*request) for request in args.clause]
+            print(*nodes, sep="\n")
         elif args.command == "lint":
             result = processor.lint(
                 output_dir=Path(args.output),

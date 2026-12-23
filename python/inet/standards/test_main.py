@@ -49,6 +49,7 @@ class StandardsMainTest(unittest.TestCase):
             {
                 "build",
                 "status",
+                "check-clauses",
                 "lint",
                 "get",
                 "search",
@@ -58,6 +59,45 @@ class StandardsMainTest(unittest.TestCase):
             },
             set(choices),
         )
+
+    def test_check_clauses_checks_each_index_before_printing_ids(self):
+        rr = main.processor.RR_VOLUME_2
+        fresh = dict(corpus_state="ready", extractor_state="fresh", source_errors=[], corpus_error=None)
+        ip = dict(document_id="rfc791", state="fresh", pdf_page_count=51, extracted_pdf_pages=None)
+        first = dict(fresh, documents=[ip], manifest={"documents": [ip]})
+        appendix = dict(document_id=rr, state="partial", pdf_page_count=811,
+                        extracted_pdf_pages=list(range(332, 338)))
+        args = ["check-clauses", "--clause", "rfc791.txt", "ip", "rfc791", "3.2",
+                "--clause", "regulations.pdf", "rr", rr, "18"]
+        nodes = ["rfc791:clause:3.2", f"{rr}:clause:18"]
+        for change, expected in [({}, 0), ({"extractor_state": "stale"}, 1),
+                                 ({"corpus_state": "missing"}, 1),
+                                 ({"source_errors": [{"error": "bad source"}]}, 1),
+                                 ({"documents": [dict(appendix, state="stale")]}, 1),
+                                 ({"manifest": {"documents": [dict(appendix, pdf_page_count=810)]}}, 1),
+                                 ({"documents": [dict(appendix, extracted_pdf_pages=list(range(331, 337)))]}, 1)]:
+            second = dict(fresh, documents=[appendix], manifest={"documents": [appendix]})
+            second.update(change)
+            output = io.StringIO()
+            with self.subTest(change=change), redirect_stdout(output), redirect_stderr(io.StringIO()), \
+                    mock.patch.object(main.processor, "status", side_effect=[first, second]) as status, \
+                    mock.patch.object(main.processor, "get", side_effect=[{"node_id": n} for n in nodes]) as get:
+                self.assertEqual(main.main(args), expected)
+                self.assertEqual(output.getvalue().splitlines(), [] if expected else nodes)
+                self.assertEqual(get.call_count, 1 if expected else 2)
+                status.assert_called_with(output_dir=main.Path("rr"), pdfs=["regulations.pdf"])
+
+    def test_check_clause_rejects_wrong_edition_or_label(self):
+        doc = dict(document_id="rfc791", state="fresh", pdf_page_count=51, extracted_pdf_pages=None)
+        state = dict(corpus_state="ready", extractor_state="fresh", source_errors=[], documents=[doc],
+                     manifest={"documents": [doc]})
+        with mock.patch.object(main.processor, "status", return_value=state), \
+                mock.patch.object(main.processor, "get", return_value={"node_id": "rfc791:clause:3.1"}) as get:
+            with self.assertRaises(ValueError):
+                main.check_clause("rfc791.txt", "ip", "rfc1122", "3.2")
+            get.assert_not_called()
+            with self.assertRaises(ValueError):
+                main.check_clause("rfc791.txt", "ip", "rfc791", "3.2")
 
     def test_get_exact_clause_dispatches_document_and_options(self):
         item = {
