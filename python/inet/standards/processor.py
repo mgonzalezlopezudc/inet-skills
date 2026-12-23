@@ -75,9 +75,39 @@ OUTLINE_SOURCES = {
     "itu-radio-regulations-2024-volume-2": ("764d42e06ad8a6ee01a3c0cb609539555cb158eb6e054b966e066ed37686b6ac", 64, 1),
     "rfc9171": ("7f3d6592f8ab3158121ccee4d90f9038a2e96fcc262d638958c9c7c18d2ce6f8", 73, 67),
     "rfc9174": ("b4a5f15084c66925ee772625a8d1fb73739c2a9167c8e47285b7ef68f7ebf7c1", 87, 81),
+    "rfc9172": ("d91d9ee280a984a51760274001aa0721263e9f1ebcb6ccc10ae339e1f7a734b2", 61, 55),
+    "rfc9173": ("3e858fe00f648ac7b1676ee563185d0cc3ed3e1b8ad792c89b26499b60c9b267", 112, 106),
+    "rfc9713": ("6314a89cd70b26d303b223252482129fc175734bd561580a9dedacf454373fde", 17, 10),
+    "rfc9758": ("9ea74ac37647e759341bd5d9d94202776bcac637509474494842e3b98300d312", 70, 64),
+    "imo-msc-593-111": ("91b451b9db39e292eedc8323414ed051f985c678c820da03d4db95f812796b03", 2, 9),
 }
 
+# RFC Editor text, pinned by SHA-256, form-feed page count and numbered sections.
+RFC_TEXT = {
+    "rfc791": ("6cfb387fcecfc1b72f2f69343c5b6951b5d263d708162e2b5c66ab8f394f6265", 51, 14),
+    "rfc1122": ("9f526e6bebc868324fedb90aebbcf6e5b15c53fd373ca5d5ce1c2cdcd264e04f", 116, 127),
+    "rfc3561": ("b3294169ed3e0cf87c1acc1d99ac8b428eec279c563d64fb10cc1c902a60d579", 37, 40),
+    "rfc3626": ("722a7b5838ac29fe71aa48fa91ae619ab1ef8c128a754a84a98d705cefe17580", 75, 112),
+    "rfc8259": ("61a5378f4255c720beb2a4b4a63b29540147c140f36988bf086291989b4cd2d7", 16, 22),
+}
+CLAUSE_ONLY = OUTLINE_SOURCES.keys() | RFC_TEXT.keys()
+
 DOCUMENT_PROFILES = {
+    "rfc791.txt": DocumentProfile(
+        "rfc791", "RFC 791 Internet Protocol", "September 1981", DocumentKind.BASE_STANDARD,
+    ),
+    "rfc1122.txt": DocumentProfile(
+        "rfc1122", "RFC 1122 Requirements for Internet Hosts - Communication Layers", "October 1989", DocumentKind.BASE_STANDARD,
+    ),
+    "rfc3561.txt": DocumentProfile(
+        "rfc3561", "RFC 3561 Ad hoc On-Demand Distance Vector (AODV) Routing", "July 2003", DocumentKind.BASE_STANDARD,
+    ),
+    "rfc3626.txt": DocumentProfile(
+        "rfc3626", "RFC 3626 Optimized Link State Routing Protocol (OLSR)", "October 2003", DocumentKind.BASE_STANDARD,
+    ),
+    "rfc8259.txt": DocumentProfile(
+        "rfc8259", "RFC 8259 The JavaScript Object Notation (JSON) Data Interchange Format", "December 2017", DocumentKind.BASE_STANDARD,
+    ),
     "itu-r-m2092-2.pdf": DocumentProfile(
         "itu-r-m2092-2", "Recommendation ITU-R M.2092-2", "02/2026", DocumentKind.BASE_STANDARD,
     ),
@@ -95,6 +125,21 @@ DOCUMENT_PROFILES = {
     ),
     "rfc9174.pdf": DocumentProfile(
         "rfc9174", "RFC 9174 TCP Convergence-Layer Protocol Version 4", "January 2022", DocumentKind.BASE_STANDARD,
+    ),
+    "rfc9172.pdf": DocumentProfile(
+        "rfc9172", "RFC 9172 Bundle Protocol Security (BPSec)", "January 2022", DocumentKind.BASE_STANDARD,
+    ),
+    "rfc9173.pdf": DocumentProfile(
+        "rfc9173", "RFC 9173 Default Security Contexts for Bundle Protocol Security (BPSec)", "January 2022", DocumentKind.BASE_STANDARD,
+    ),
+    "rfc9713.pdf": DocumentProfile(
+        "rfc9713", "RFC 9713 Bundle Protocol Version 7 Administrative Record Types Registry", "January 2025", DocumentKind.BASE_STANDARD,
+    ),
+    "rfc9758.pdf": DocumentProfile(
+        "rfc9758", "RFC 9758 Updates to the 'ipn' URI Scheme", "May 2025", DocumentKind.BASE_STANDARD,
+    ),
+    "imo-msc-593-111.pdf": DocumentProfile(
+        "imo-msc-593-111", "IMO MSC.593(111) Performance Standards for Shipborne VHF Data Exchange System (VDES)", "21 May 2026", DocumentKind.BASE_STANDARD,
     ),
     "ANEP-87 EDA V2 E.pdf": DocumentProfile(
         document_id="anep-87-a-v2",
@@ -542,6 +587,36 @@ def extract_pdf_pages(
     return extracted
 
 
+def rfc_text_pages(path: Path) -> list[tuple[int, str]]:
+    # RFC Editor text uses form feeds, including one after the final page.
+    pages = path.read_text(encoding="utf-8-sig").rstrip(" \t\n").split("\f")
+    if pages and not pages[-1].strip():
+        pages.pop()
+    return list(enumerate(pages, 1))
+
+
+def rfc_text_outline(document_id, pages):
+    """Recognize numbered sections in the five pinned RFC Editor layouts."""
+    items = []
+    for page, text in pages:
+        for line in text.splitlines():
+            match = re.fullmatch(r"( *)(\d+(?:\.\d+)*)\.? +(\S.*)", line)
+            if not match or "..." in line or ". ." in line:
+                continue
+            indent, label, title = match.groups()
+            # RFC 1122 indents each level. RFC 791 centers its three chapters.
+            if document_id == "rfc1122":
+                if len(indent) != 3 * label.count("."):
+                    continue
+            elif document_id == "rfc791" and "." not in label:
+                if label not in ("1", "2", "3") or not title.isupper():
+                    continue
+            elif indent:
+                continue
+            items.append((page, " ".join(line.split())))
+    return tuple(items)
+
+
 def publisher_outline(path: Path, document_id: str) -> tuple[tuple[int, str], ...]:
     # Poppler emits the entire outline even when rendering just the cover.
     xml = run_command(["pdftohtml", "-xml", "-i", "-stdout", "-f", "1", "-l", "1", str(path)])
@@ -551,17 +626,30 @@ def publisher_outline(path: Path, document_id: str) -> tuple[tuple[int, str], ..
     )
     if len(items) != OUTLINE_SOURCES[document_id][1]:
         raise ValueError(f"{path.name}: incomplete PDF outline ({len(items)} bookmarks)")
+    if document_id == "imo-msc-593-111":
+        # Both PDF bookmarks say "Blank Page". Anchor the nine printed
+        # sections of the annex instead, only on the digest-pinned edition.
+        return (
+            (3, "1 Scope"), (3, "2 Equipment functionalities"),
+            (5, "3 Capability"), (5, "4 User interface"),
+            (6, "5 Identification"), (6, "6 Information"), (6, "7 Security"),
+            (6, "8 Operational readiness time"), (6, "9 Power supply"),
+        )
     return items
 
 
 def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.ExtractionRecord:
     document_ids = {document.document_id for document in documents}
+    if document_ids and document_ids <= RFC_TEXT.keys():
+        return corpus.ExtractionRecord("rfc-editor-text", "1", (), (("sqlite", sqlite3.sqlite_version),))
     has_itu = any(document_id.startswith("itu-r-") for document_id in document_ids)
     version = ITU_EXTRACTOR_VERSION if has_itu else EXTRACTOR_VERSION
     if "anep-87-a-v2" in document_ids:
         version += "+anep-87.4"
     if ISO_11898_1_2024_ID in document_ids:
         version += "+iso-11898-1.7"
+    if document_ids.intersection(RFC_TEXT):
+        version += "+rfc-text.1"
     extra_tools = ()
     if document_ids.intersection(OUTLINE_SOURCES):
         version += "+outline.1"
@@ -586,6 +674,16 @@ def expected_document(
     if not path.is_file():
         raise FileNotFoundError(f"missing standards PDF: {path}")
     profile = profile_for_pdf(path)
+    if profile.document_id in RFC_TEXT:
+        digest, count, _ = RFC_TEXT[profile.document_id]
+        if requested_pages is not None:
+            raise ValueError(f"{path.name}: RFC text requires the complete document")
+        if corpus.sha256_file(path) != digest or len(rfc_text_pages(path)) != count:
+            raise ValueError(f"{path.name}: source differs from the reviewed RFC Editor text")
+        return StandardDocument(
+            document_id=profile.document_id, title=profile.title, revision=profile.revision,
+            kind=profile.kind, source_path=str(path.resolve()), source_sha256=digest, pdf_page_count=count,
+        )
     information = pdfinfo(path)
     if profile.document_id.startswith("etsi-") and "Subject" in information:
         # Official ETSI PDFs expose the designation and edition in the subject.
@@ -721,6 +819,15 @@ def build(
     pages_by_document: dict[str, list[tuple[int, str]]] = {}
     with corpus.CorpusBuildTransaction(Path(output_dir)) as transaction:
         for path, document in zip(paths, documents):
+            if document.document_id in RFC_TEXT:
+                pages = rfc_text_pages(path)
+                outline = rfc_text_outline(document.document_id, pages)
+                analysis = analyze_structure(document, pages, outline=outline)
+                if len(analysis.nodes) != RFC_TEXT[document.document_id][2]:
+                    raise ValueError(f"{path.name}: unexpected section count ({len(analysis.nodes)})")
+                analyses[document.document_id] = analysis
+                pages_by_document[document.document_id] = pages
+                continue
             if document.document_id == "anep-87-a-v2" and requested_pages:
                 # A selection can start in a table with no repeated heading.
                 full_pages = extract_pdf_pages(path, None, document.pdf_page_count)
@@ -753,10 +860,10 @@ def build(
         # Outline profiles provide clause anchors only. Other editions' reference
         # and definition grammars would produce misleading links here.
         enriched, references_by_document = analyze_semantics({
-            key: value for key, value in analyses.items() if key not in OUTLINE_SOURCES
+            key: value for key, value in analyses.items() if key not in CLAUSE_ONLY
         })
         analyses.update(enriched)
-        for key in analyses.keys() & OUTLINE_SOURCES.keys():
+        for key in analyses.keys() & CLAUSE_ONLY:
             references_by_document[key] = ()
         for document in documents:
             _write_analysis(
@@ -953,7 +1060,7 @@ def status(
             state = "stale"
         elif extractor_state == "stale":
             state = "stale"
-        elif document.document_id in OUTLINE_SOURCES and saved.extracted_pdf_pages != document.extracted_pdf_pages:
+        elif document.document_id in CLAUSE_ONLY and saved.extracted_pdf_pages != document.extracted_pdf_pages:
             state = "stale"
         elif saved.extracted_pdf_pages is not None:
             state = "partial"

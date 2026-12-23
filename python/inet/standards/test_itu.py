@@ -52,6 +52,39 @@ class PublisherOutlineTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "anchors"):
                 self.analyze("rfc9171", text, "4. Title")
 
+    def test_numbered_lists_and_appendix_children(self):
+        nodes = self.analyze(
+            "rfc9173", "2. Requirements Language\n2. Another item\nAppendix A. Examples\nA.1. First",
+            "2. Requirements Language", "Appendix A. Examples", "A.1. First",
+        )
+        self.assertEqual([node.label for node in nodes], ["2", "A", "A.1"])
+        self.assertEqual(nodes[-1].parent_id, "rfc9173:clause:A")
+        with self.assertRaisesRegex(ValueError, "anchors"):
+            self.analyze("rfc9173", "2. Item\n2. Other", "2. Absent")
+
+    def test_imo_section_and_footnote(self):
+        nodes = self.analyze("imo-msc-593-111", "1    Scope\n1.1 Text\n1", "1 Scope")
+        self.assertEqual([node.title for node in nodes], ["Scope"])
+
+    def test_rfc_editor_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rfc791.txt"
+            path.write_text("1. INTRODUCTION .... 1\f    1. INTRODUCTION\n1.1. Motivation\f\n")
+            pages = processor.rfc_text_pages(path)
+            self.assertEqual(len(pages), 2)
+            self.assertEqual(processor.rfc_text_outline("rfc791", pages),
+                             ((2, "1. INTRODUCTION"), (2, "1.1. Motivation")))
+            with self.assertRaisesRegex(ValueError, "reviewed RFC Editor text"):
+                processor.expected_document(path, None)
+            with self.assertRaisesRegex(ValueError, "complete document"):
+                processor.expected_document(path, (1,))
+
+    def test_rfc_section_indentation(self):
+        pages = [(1, "1. Introduction\n   1.1  Hosts\n         3.3.7 for details")]
+        self.assertEqual(processor.rfc_text_outline("rfc1122", pages),
+                         ((1, "1. Introduction"), (1, "1.1 Hosts")))
+        self.assertEqual(processor.rfc_text_outline("rfc3626", pages), ((1, "1. Introduction"),))
+
     def test_reviewed_pdf_and_appendix_scope(self):
         with tempfile.TemporaryDirectory() as directory:
             key = processor.RR_VOLUME_2

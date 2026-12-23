@@ -42,7 +42,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
     add_common_options(build_parser)
     build_parser.add_argument(
-        "--pdf", action="append", default=None, help="reviewed PDF to process; repeatable"
+        "--pdf", "--source", action="append", default=None, help="reviewed PDF or RFC text to process; repeatable"
     )
     build_parser.add_argument(
         "--pages", help="partial single-document PDF pages, e.g. 1-5,10"
@@ -53,7 +53,7 @@ def create_parser() -> argparse.ArgumentParser:
         "status", help="report corpus compatibility and freshness"
     )
     add_common_options(status_parser)
-    status_parser.add_argument("--pdf", action="append", default=None)
+    status_parser.add_argument("--pdf", "--source", action="append", default=None)
     status_parser.add_argument("--json", action="store_true")
 
     lint_parser = subparsers.add_parser("lint", help="report corpus diagnostics")

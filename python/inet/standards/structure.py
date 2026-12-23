@@ -992,7 +992,7 @@ def _outline_headings(document, lines, outline):
     annex = None
     pattern = re.compile(
         r"(Annex \d+|A\d+-\d+(?:\.\d+)*|\d+(?:\.\d+)*|Appendix [A-Z]|"
-        r"APPENDIX 18|Scope|Acknowledgments|Authors' Addresses)(?:\.|[A-Z]|\s|$)"
+        r"[A-Z]\.\d+(?:\.\d+)*|APPENDIX 18|Scope|Acknowledgments|Authors' Addresses)(?:\.|[A-Z]|\s|$)"
     )
     for page, heading in outline:
         match = pattern.match(heading)
@@ -1013,6 +1013,10 @@ def _outline_headings(document, lines, outline):
         # prints a dotted contents entry on the same page as the heading.
         anchor = re.compile(r"^\s*" + re.escape(printed) + r"(?:\.(?!\d)|[A-Z]|\s|$)")
         matches = [line for line in by_page[page] if "..." not in line.text and anchor.match(line.text)]
+        # Numbered lists and footnotes can repeat the section number.
+        # Only the full bookmark title may disambiguate those anchors.
+        if len(matches) > 1:
+            matches = [line for line in matches if " ".join(line.text.split()) == heading]
         if len(matches) != 1:
             raise ValueError(f"{document.document_id} page {page}: {len(matches)} anchors for {printed}")
         title = heading[len(printed):].lstrip(". –") or printed
