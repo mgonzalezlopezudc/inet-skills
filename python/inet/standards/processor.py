@@ -178,6 +178,12 @@ DOCUMENT_PROFILES = {
         revision="2.1.1",
         kind=DocumentKind.BASE_STANDARD,
     ),
+    "ts_10330003v020401p.pdf": DocumentProfile(
+        document_id="etsi-ts-103300-3-v2.4.1",
+        title="ETSI TS 103 300-3 V2.4.1",
+        revision="2.4.1",
+        kind=DocumentKind.BASE_STANDARD,
+    ),
     "ts_1038360402v020101p.pdf": DocumentProfile(
         document_id="etsi-ts-103836-4-2-v2.1.1",
         title="ETSI TS 103 836-4-2 V2.1.1",
