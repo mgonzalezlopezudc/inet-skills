@@ -47,6 +47,14 @@ run_omnetpp_ide_tool() (
 doc_output=$(mktemp -d) && run_omnetpp_ide_tool opp_neddoc -o "$doc_output" "$PWD"
 ```
 
+## Read build and test logs
+
+Use `tail -n 20 debug.log release.log` to check several logs. On hosts with uutils 0.10.0, `tail -20` works with one file and can fail when a second file or an expanded glob supplies more names.
+
+## Patch several locations in one file
+
+In the Codex `tools.apply_patch` wrapper, group all hunks for a file under one `*** Update File:` header. Repeating the path in a second operation can fail even when the standalone patch command accepts it.
+
 ## Inspect launcher arguments
 
 Run `inet --debug --printcmd` from the scenario directory with the reproduction arguments to inspect the runner, library and NED paths. When invoking the runner directly or through LLDB, pass the entire semicolon-separated `-x` exclusion list as one quoted argument. The printed command can leave that value unquoted.

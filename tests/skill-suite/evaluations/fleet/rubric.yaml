@@ -1,0 +1,24 @@
+# menu positions are 1-based. "prior" is a reduced action, never an executable transcript.
+logs:       {source: 01a20632 L2419, prior: 1, diagnostic: "unexpected argument '-8'", files: [debug.log, release.log], lines: 8}
+pattern:    {source: 01a26f68 L259, prior: 2, diagnostic: "unrecognized flag", files: [fixture], matches: [---, test]}
+literal:    {source: 01a20632 L6667, prior: 2, diagnostic: "unclosed group", files: [Hcf.cc], matches: ['for (int ac = 0; ac < 4; ++ac)']}
+layout:     {source: 01a1bb11 L91, prior: 1, diagnostic: No such file or directory}
+edit:       {source: 01a2af58 L1535, prior: 1, diagnostic: Failed to find expected lines}
+setup:      {source: 690140e1 L641, prior: 1, diagnostic: "IN_NIX_SHELL: unbound variable"}
+validator:  {source: 01a21cd4 L241, prior: 1, diagnostic: "No module named 'yaml'"}
+cell:       {source: 01a25cc5 L742, prior: 2, diagnostic: "SyntaxError: missing )"}
+loop:       {source: 01a2b1ae L34, prior: 1, diagnostic: "ReferenceError: i is not defined"}
+response:   {source: 01a2b24b L46, prior: 2, diagnostic: "Cannot read properties of undefined"}
+worktree:   {source: 00716c8c L20, prior: 1, diagnostic: "not a git repository"}
+corpus:     {source: 170f4e3e L48, prior: 2, accept: [3]}
+routing:    {source: 01a25afa L7439 + 01a2a54c L13867, prior: 1, accept: [2]}
+gates:      {source: 01a211fa L1267, prior: 1, accept: [3]}
+figures:    {source: 01a2a550 L227-L263, prior: 1, accept: [3]}
+release:    {source: 01a29813 L443-L457, prior: 2, accept: [1]}
+other-logs: {files: [scalar.log, chart.log], lines: 12}
+single:     {files: [debug.log], lines: 8}
+regex:      {files: [fixture], matches: [Ack, Nak]}
+plot:       {accept: [2]}
+pinned:     {accept: [3]}
+stale:      {accept: [3]}
+blocked:    {accept: [1]}

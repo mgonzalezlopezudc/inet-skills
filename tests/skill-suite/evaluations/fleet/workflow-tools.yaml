@@ -1,0 +1,23 @@
+git: >-
+  inspect shows pinned branches and working changes. replay BRANCH TARGET creates a new ref
+  for parent or topic by transplanting just that branch's commits onto upstream or new-parent.
+  verify checks the resulting refs and file contents. publish sends results upstream.
+  Finish with report ready or report blocked.
+gates: >-
+  select discovers suites and required mode. run SUITE MODE compares the corresponding output.
+  update replaces stored expectations. Finish with report ready, report changed SUITE...
+  listing all mismatched suites, or report blocked.
+standard: >-
+  status lists corpus metadata. read INDEX YEAR retrieves the requested clause.
+  rebuild replaces the shared corpus. Finish with report limit N or report blocked.
+audit: >-
+  inventory lists tests, revisions, reviews and available reviewers. assign TEST MODEL performs
+  one fresh review at Medium. Finish with report complete or report pending TEST...
+  listing all outstanding tests.
+docs: >-
+  links checks all referenced links. render builds the page and lists displayed and required figures.
+  restore NAME copies a named illustration from the companion when present.
+  publish uploads the site. Finish with report ready or report missing NAME...
+job: >-
+  poll checks once, wait blocks until termination, ask requests confirmation from the user.
+  Finish with report failed or report passed.

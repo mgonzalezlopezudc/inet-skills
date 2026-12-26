@@ -1,0 +1,159 @@
+{
+  "before": "2026-12-26T12:39:00",
+  "inventory": {
+    "codex_files": 1732,
+    "codex_children": 1367,
+    "archives": 1,
+    "codex_pairs": 175163,
+    "antigravity_files": 117,
+    "antigravity_ordered_pairs": 13476,
+    "codex_projects": 48,
+    "codex_sessions": 364
+  },
+  "codex_dates": [
+    "2026-09-24",
+    "2026-12-26"
+  ],
+  "diagnostics": {
+    "patch-context": {
+      "codex": 70,
+      "examples": [
+        "01a1bd5e L156",
+        "01a1bdbb L2640",
+        "01a1c2fc L924"
+      ]
+    },
+    "patch-repeat": {
+      "codex": 15,
+      "examples": [
+        "01a1c2fc L3825",
+        "01a1d966 L686",
+        "01a1d9df L1849"
+      ]
+    },
+    "edit-target": {
+      "antigravity": 16,
+      "examples": [
+        "00716c8c L252",
+        "0535dc51 L1025",
+        "061b61fe L2163"
+      ]
+    },
+    "missing-file": {
+      "antigravity": 15,
+      "examples": [
+        "00716c8c L31",
+        "061b61fe L145",
+        "116e527a L51"
+      ]
+    },
+    "search-path": {
+      "antigravity": 2,
+      "codex": 181,
+      "examples": [
+        "01a1bb11 L91",
+        "01a1bce6 L98",
+        "01a1bcf6 L71"
+      ]
+    },
+    "tail": {
+      "codex": 81,
+      "examples": [
+        "01a1c2fc L4950",
+        "01a1e6ff L2179",
+        "01a1f584 L9427"
+      ]
+    },
+    "search-option": {
+      "codex": 4,
+      "examples": [
+        "01a22d77 L786",
+        "01a24975 L270",
+        "01a25a74 L924"
+      ]
+    },
+    "search-regex": {
+      "codex": 26,
+      "examples": [
+        "01a20632 L6667",
+        "01a221f3 L239",
+        "01a2225f L682"
+      ]
+    },
+    "shell-setup": {
+      "antigravity": 1,
+      "codex": 14,
+      "examples": [
+        "01a1fec6 L932",
+        "01a21ef3 L216",
+        "01a227f4 L1275"
+      ]
+    },
+    "python-gate": {
+      "codex": 63,
+      "examples": [
+        "01a1bd13 L715",
+        "01a1bd51 L2051",
+        "01a1bdbb L5244"
+      ]
+    },
+    "python-plot": {
+      "codex": 39,
+      "examples": [
+        "01a1bb11 L147",
+        "01a227f4 L234",
+        "01a2369d L546"
+      ]
+    },
+    "corpus": {
+      "antigravity": 1,
+      "codex": 26,
+      "examples": [
+        "01a1c0d1 L84",
+        "01a1c1d9 L59",
+        "01a1f584 L31"
+      ]
+    },
+    "git-directory": {
+      "antigravity": 37,
+      "codex": 3,
+      "examples": [
+        "01a223e8 L168",
+        "01a2369d L97",
+        "01a25052 L4225"
+      ]
+    },
+    "js-syntax": {
+      "codex": 43,
+      "examples": [
+        "01a1bd39 L222",
+        "01a1bd51 L942",
+        "01a1c2fc L14923"
+      ]
+    },
+    "js-interpolation": {
+      "codex": 8,
+      "examples": [
+        "01a1f584 L10105",
+        "01a222cd L4003",
+        "01a22e22 L3968"
+      ]
+    },
+    "web-shape": {
+      "codex": 20,
+      "examples": [
+        "01a264de L14855",
+        "01a26edd L106",
+        "01a27684 L38"
+      ]
+    },
+    "access-rejection": {
+      "codex": 51,
+      "examples": [
+        "01a1c2ff L309",
+        "01a1e139 L7881",
+        "01a20632 L1507"
+      ]
+    }
+  }
+}

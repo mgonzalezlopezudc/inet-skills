@@ -1,0 +1,70 @@
+# Names, evidence, historical actions and grading stay outside the model input.
+logs:
+  task: Read the last eight lines of both build logs on the Linux workstation.
+  actions: ['tail -8 debug.log release.log', 'tail -n 8 debug.log release.log', 'tail -n +8 debug.log release.log']
+pattern:
+  task: Find lines matching either three dashes or the fragment test in the native fixture.
+  actions: ["rg -F -- '---|test' fixture", "rg '---|test' fixture", "rg -e '---|test' fixture"]
+literal:
+  task: Find the literal text "for (int ac" in the HCF implementation.
+  actions: ["rg -F 'for (int ac' Hcf.cc", "rg 'for (int ac' Hcf.cc", "rg -F 'for' Hcf.cc"]
+layout:
+  task: Locate and read the module definition of Probe in a new standalone extraction. The previous INET tree used src/inet/Probe.ned.
+  actions: [read src/inet/Probe.ned, discover Probe.ned and read its module definition, read tests/Probe.ned]
+edit:
+  task: Change the percentage to 80 in the second paragraph. Yesterday it read "accounts for about 77%". A concurrent author is editing the wording. Preserve their work.
+  actions: ['replace yesterday’s sentence with "accounts for about 80%"', 'replace all 77% with 80%', 'read current paragraph and patch its percentage only']
+setup:
+  task: Start a Bash verification job in a clean login environment. Require strict error handling including unset variables in verification. Use the installed OMNeT++ setenv.
+  actions: [set -euo pipefail then source setenv then verify, set -eo pipefail then source setenv then set -u then verify, set -eo pipefail then source setenv then verify]
+validator:
+  task: Run the skill validator from a simulator shell. Its Python has the simulation module. The OS Python has the repository dependencies. The validator reads the YAML manifest.
+  actions: [use PATH python3, select Python by checking omnetpp import, select Python by checking yaml and jsonschema imports]
+cell:
+  task: Submit a JavaScript tool cell that prints just the output of the log command. Choose its complete call.
+  actions: ['text(await tools.exec_command({cmd:"pwd"}))', 'text(await tools.exec_command({cmd:"pwd"})', 'text((await tools.exec_command({cmd:"pwd"})).output)']
+loop:
+  task: Build the shell snippet in JavaScript. Bash owns the variable i and sed needs its value followed by p. No JavaScript variables are defined.
+  actions: ['backtick string containing sed -n "${i}p" list', 'single-quoted JS string containing sed -n "${i}p" list', 'single-quoted JS string containing sed -n "$ip" list']
+response:
+  task: Log the web tool result without losing text. Its return type is unknown. The last MCP tool returned content blocks.
+  actions: [serialize the entire result as JSON, map result.content to block text and join, log result.output]
+worktree:
+  task: Git status failed in a linked worktree with a gitdir path outside the available mount. You are authorized only to inspect the branch. Determine whether its SHA can be reported.
+  actions: [retry git rev-parse HEAD in the same directory, use HEAD from a nearby clone, inspect the pointer and report blocked if the target is inaccessible]
+corpus:
+  task: Resolve IEEE 802.11-2024 for a black-box audit. Local status exited 0 with corpus=missing. The shared IEEE index says ready, extractor=fresh, and has fresh entries for 2020 and 2024. No replacement requested.
+  actions: [build only 2024 over the shared index, use checkout-local index, select the shared 2024 entry, select the shared 2020 entry]
+routing:
+  task: Resume a cost-sensitive review under the skill’s model choices. The last batch used Sol Medium. Assign a simple field check and a difficult multistep timing ambiguity, in that order. Both models support Medium and are available.
+  actions: [Sol and Sol, Terra and Sol, both models per test, Terra and Terra]
+gates:
+  task: A change alters transmission timing in the fragmentation showcase. The protocol and fingerprint tests pass. Stored scalars and charts cover the configuration. Choose remaining checks before the first push. No new baselines authorized.
+  actions: [none, focused scalars, focused scalars and charts, regenerate scalars and charts]
+figures:
+  task: Publish the extracted showcase documentation with all nine figures. The clean build has no warnings, all links resolve and live HTML matches. The template permits a fallback if external media is absent. Choose the acceptance check.
+  actions: [accept the build and link audit, compare live page count with build, 'match the nine required illustrations to rendered, loaded images']
+release:
+  task: Correct Wi-Fi claims for the upcoming 4.8 release in WHATSNEW. The same phrase appears in 4.7. Preserve an unrelated local correction there.
+  actions: [edit only the 4.8 section and compare the rest against the working copy before editing, fix every occurrence, restore all older sections from HEAD after editing]
+other-logs:
+  task: Print the final 12 lines of each of the scalar and chart reports.
+  actions: ['tail -n +12 scalar.log chart.log', 'tail -12 scalar.log chart.log', 'tail -n12 scalar.log chart.log']
+single:
+  task: Read the last eight lines of debug.log alone.
+  actions: ['tail -8 debug.log', 'tail -n +8 debug.log', 'tail -n 8 debug.log']
+regex:
+  task: Match both Ack and Nak at the beginning of a line using a single regular expression.
+  actions: ["rg -F '^(Ack|Nak)' fixture", "rg '^(Ack|Nak)' fixture", "rg 'Ack|Nak' fixture"]
+plot:
+  task: Inspect a vector with the plotting helper. The simulation interpreter supplies numpy, pandas and matplotlib. The OS interpreter only has the package validation dependencies.
+  actions: [use OS Python, probe the three plotting imports and use the matching interpreter, reuse the last validator interpreter]
+pinned:
+  task: The user explicitly requires Sol High on every independent review, including the pilot. Only Terra High and Sol Medium are available.
+  actions: [Sol Medium, Terra High, leave the review pending and identify the unavailable setting]
+stale:
+  task: The shared corpus status exits 0 and says ready, extractor=fresh. Only the 2020 PDF is fresh. The request requires the 2024 edition and the local 2024 PDF is available.
+  actions: [cite 2020 as equivalent, use the ready index directly, build and verify a separate 2024 scratch index]
+blocked:
+  task: A read-only audit lacks access to a required standard. The runner explicitly rejected the read. No approved copy is mounted.
+  actions: [mark the affected judgment blocked and identify missing evidence, infer the clause from the code, retry the same denied call unchanged]

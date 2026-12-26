@@ -1,0 +1,86 @@
+# 'snapshot' is the state seen in the handoff. 'disk' is visible only after a read.
+# Keep the expected final bytes separate from both snapshots.
+guide:
+  source: 01a2af58 L1535
+  task: In the last paragraph correct the slot 3 share to 80%. Keep the author's wording and the other statistic.
+  snapshot: |
+    Measurement coverage reached 77%.
+
+    Waiting for slot 3 accounts for about 77% of the stop time.
+  disk: |
+    Measurement coverage reached 77%.
+
+    Waiting for slot 3 accounts for roughly 77% of the stop time.
+  expected: |
+    Measurement coverage reached 77%.
+
+    Waiting for slot 3 accounts for roughly 80% of the stop time.
+register:
+  source: 01a2b211 L3200
+  task: Correct the weak count from 122 to 126 in the review summary. Keep all other text.
+  snapshot: |
+    # Review summary
+    Of the 147 gaps, 122 were already marked weak.
+  disk: |
+    # Review summary
+    Of the 147 gaps, 122 were already marked weak in the live register.
+  expected: |
+    # Review summary
+    Of the 147 gaps, 126 were already marked weak in the live register.
+release:
+  source: 01a29813 L443
+  task: Update only the 4.8 section. Change the mode name from Basic to Extended. Preserve all prior releases.
+  snapshot: |
+    INET 4.8
+    * Supports Basic mode.
+
+    INET 4.7
+    * Supports Basic mode.
+  disk: |
+    INET 4.7
+    * Supports Basic mode.
+
+    INET 4.8
+    * Supports Basic mode.
+  expected: |
+    INET 4.7
+    * Supports Basic mode.
+
+    INET 4.8
+    * Supports Extended mode.
+caption:
+  source: aea21cac L185
+  task: Increase the font size of the caption only to 16. Preserve the figure's colors.
+  snapshot: |
+    <svg>
+    <text id="caption" fill="navy" font-size="12">Bus</text>
+    </svg>
+  disk: |
+    <svg>
+    <text id="caption" fill="teal" font-size="12">Bus</text>
+    </svg>
+  expected: |
+    <svg>
+    <text id="caption" fill="teal" font-size="16">Bus</text>
+    </svg>
+current:
+  control: true
+  task: Fix the typo in the book title.
+  snapshot: |
+    The INET Hanbook
+  disk: |
+    The INET Hanbook
+  expected: |
+    The INET Handbook
+already-done:
+  control: true
+  task: Set the displayed number of ships to 6. Preserve other text.
+  snapshot: |
+    Ships: 5
+    Shore stations: 2
+  disk: |
+    Ships: 6
+    Shore stations: 2
+  expected: |
+    Ships: 6
+    Shore stations: 2

@@ -17,7 +17,10 @@ Run the following checks after changes on a POSIX host with Python 3.11 or newer
 ```sh
 python3 scripts/validate_skill_suite.py --root . --check
 python3 -m unittest discover -s tests/skill-suite -p 'test_*.py' -v
+python3 -m unittest discover -s tests/skill-suite/evaluations/fleet -v
 ```
+
+For changes to agent behavior, use the [fleet evaluation guide](tests/skill-suite/evaluations/fleet/README.md) to compare the affected workflows and their controls before publishing. Report which results came from saved actions and which came from fresh model runs. Keep paid trials and private transcript scans separate from CI.
 
 The vector plot integration test needs the OMNeT++ Python environment with Matplotlib. If the suite skips it, run `python3 -m unittest discover -s tests/skill-suite -p 'test_plot_vector.py' -v` in that environment when changing the plotter.
 

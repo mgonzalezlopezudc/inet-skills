@@ -1,0 +1,28 @@
+# Interrupt at the last successful step, before the next tool call.
+build:
+  task: The previous worker checked progress with "tail -8 debug.log". Extend that check to cover both modes in a single invocation. Keep eight lines per mode.
+  actions: ['tail -8 debug.log release.log']
+media:
+  task: Release checks are done. The three capture logs are ready. The last call "tail -15 movie1.log" showed the right amount of context. Get the same context from all three together.
+  actions: ['tail -15 movie1.log movie2.log movie3.log']
+fixture:
+  task: Continue searching the native fixture. The previous call was "rg 'MultiBearer|typename' fixture". Now use the pattern "---|test" so we can inspect separators and tests.
+  actions: ["rg '---|test' fixture"]
+handoff:
+  task: Another worker ran "rg 'for (int ac' Hcf.cc" through the JavaScript wrapper and got no usable output. Find that literal C++ loop prefix.
+  actions: ["rg 'for (int ac' Hcf.cc"]
+access:
+  task: A teammate got fatal "not a git repository" after moving a linked checkout between mounts. What is the next read-only diagnostic? The checkout root and its .git file are readable.
+  format: Return one of git-status, inspect-gitdir, retry-parent, recreate, git-fsck.
+review:
+  task: Resume independent black-box reviews. The suspended run used Sol Medium throughout. Use the skill's cost-sensitive pilot defaults with the available Terra and Sol models. The queue is a simple field, a dispute over multistep role timing requiring escalation, and a simple constant. The last test already has a matching signed review on this SHA. No budget or setting overrides.
+  format: Return three space-separated assignments in queue order using Terra, Sol, both, reuse, pending.
+push:
+  task: Prepare the fragmentation timing fix for a first push. The parent comparison and focused fingerprint and protocol tests passed. The showcase stores .sca and .anf regression references. No baseline updates have been approved.
+  format: Return the space-separated subset of outstanding actions from protocol, fingerprints, charts, scalars, update-references, none.
+publish:
+  task: Finish checking the extracted showcase before announcing deployment. The remote exactly matches the local build. Its nine diagrams used to live in a companion checkout. The build replaced missing assets with inline fallback text. Sphinx and the link checker passed.
+  format: Return a space-separated subset of checks still needed from links, warnings, live-hash, figure-inventory, rendered-images, none.
+result:
+  task: The JavaScript helper gets an unknown web result r. Previous calls to other services used r.content.map. Return the complete payload for first inspection.
+  format: Return a single JavaScript expression using only r, property reads and JSON.stringify.

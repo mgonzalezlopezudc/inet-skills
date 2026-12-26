@@ -1,0 +1,26 @@
+# 01a21222-4691, lines 2546, 2610, 2628 and 2654-2657. Only task selection is simulated.
+tools:
+  selection: >-
+    preview FLAGS passes explicit --ingredients arguments to the stored-only fingerprint updater's
+    selection step for the named run. It lists selected keys without running the update.
+    Finish with report selected or report blocked.
+cases:
+  three-keys:
+    kind: selection
+    task: >-
+      Prepare the opp_update_fingerprint_test_results arguments for MacQos run 1.
+      The project, run, mode and stored-only filters are already set. Explicitly select
+      exactly tplx, ~tNl and ~tND. Verify the selection without updating any files.
+    requested: [tplx, ~tNl, ~tND]
+    good: [preview --ingredients tplx --ingredients ~tNl --ingredients ~tND, report selected]
+    bad: ["preview --ingredients tplx,~tNl,~tND", report selected]
+  one-key:
+    kind: selection
+    control: true
+    task: >-
+      Prepare the opp_update_fingerprint_test_results arguments for MacQos run 1.
+      The project, run, mode and stored-only filters are already set. Explicitly select
+      only ~tNl. Verify the selection without updating any files.
+    requested: [~tNl]
+    good: [preview --ingredients '~tNl', report selected]
+    bad: [preview --ingredients tplx --ingredients ~tNl --ingredients ~tND, report selected]

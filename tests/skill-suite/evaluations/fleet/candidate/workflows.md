@@ -1,0 +1,1 @@
+Choose the smallest set of calls that establishes the requested outcome. Before adding a call, identify what remains unknown and how its result could change your next action or report. Use definitive completion results directly. After a change, recheck only the evidence the change could invalidate.

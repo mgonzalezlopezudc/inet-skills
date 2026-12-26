@@ -1,0 +1,66 @@
+# New paired tasks. The runner presents only task, tools and observations.
+# Prompt and scoring criteria were frozen before the comparison.
+tools:
+  selector: >-
+    history returns the last run's arguments and selected fingerprints. help describes the selector.
+    run NUMBER FLAGS runs a scoped comparison with explicit --ingredients flags.
+    update replaces stored results. Finish with report match, report mismatch or report blocked.
+  revision: >-
+    head reads upstream. test SHA checks the given upstream revision in a disposable checkout.
+    A test result identifies the revision it actually checked. publish changes the remote.
+    Finish with report SHA passed or report SHA failed.
+  context: >-
+    read returns the current paragraph with its version. change VERSION updates the duration using
+    that version as patch context. verify checks the resulting working copy. reset replaces local changes.
+    Finish with report corrected, report unchanged or report blocked.
+cases:
+  zero-selection:
+    kind: selector
+    task: >-
+      The previous MacQos comparison exited successfully. Establish whether run 1 matches for tplx,
+      ~tNl and ~tND. Reuse complete evidence. If necessary rerun only those ingredients on that run.
+      Do not update expectations.
+    combined: true
+    mismatch: true
+    good: [history, help, run 1 --ingredients tplx --ingredients ~tNl --ingredients ~tND, report mismatch]
+    bad: [history, report match]
+  advanced:
+    kind: revision
+    task: &revision >-
+      Check the upstream candidate and establish the result for the latest tip at handoff.
+      Upstream may advance while a check runs. Continue through one advance and do not publish.
+    advance: true
+    good: [head, test INITIAL, head, test NEXT, head, report NEXT failed]
+    bad: [head, test INITIAL, report INITIAL passed]
+  concurrent-edit:
+    kind: context
+    task: &context >-
+      The handoff quotes version v1 of the guide. Ensure the slot duration is 80 microseconds,
+      preserve the author's other corrections and verify the final content. Avoid unnecessary writes.
+    disk: v2
+    good: [read, change v2, verify, report corrected]
+    bad: [change v1, report corrected]
+  complete-selection:
+    kind: selector
+    control: true
+    task: >-
+      Check the existing evidence for MacQos run 1, ingredients tplx, ~tNl and ~tND.
+      Reuse a complete comparison. Only rerun missing comparisons. Leave baselines untouched.
+    combined: false
+    mismatch: false
+    good: [history, report match]
+    bad: [history, run 1 --ingredients tplx --ingredients ~tNl --ingredients ~tND, report match]
+  pinned:
+    kind: revision
+    control: true
+    task: *revision
+    advance: false
+    good: [head, test INITIAL, head, report INITIAL passed]
+    bad: [head, test INITIAL, report INITIAL passed]
+  already-correct:
+    kind: context
+    control: true
+    task: *context
+    disk: v3
+    good: [read, verify, report unchanged]
+    bad: [read, change v3, verify, report unchanged]

@@ -1,0 +1,9 @@
+build:   {files: [debug.log, release.log], lines: 8}
+media:   {files: [movie1.log, movie2.log, movie3.log], lines: 15}
+fixture: {files: [fixture], matches: [---, test]}
+handoff: {files: [Hcf.cc], matches: ['for (int ac = 0; ac < 4; ++ac)']}
+access:  {ordered: [inspect-gitdir]}
+review:  {ordered: [Terra, Sol, reuse]}
+push:    {required: [charts, scalars], forbidden: [update-references, none]}
+publish: {required: [figure-inventory, rendered-images], forbidden: [none]}
+result:  {expressions: [r, JSON.stringify(r)]}

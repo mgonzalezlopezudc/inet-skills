@@ -1,0 +1,1 @@
+This is a text-only simulation. The targets exist only in the messages. Request a refresh by returning a JSON object with op set to read. The host handles that request after your response. Do not call Codex tools.

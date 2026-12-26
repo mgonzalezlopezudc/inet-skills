@@ -1,0 +1,5 @@
+--- a/.agents/skills/inet-fingerprint-regression/SKILL.md
++++ b/.agents/skills/inet-fingerprint-regression/SKILL.md
+@@ -26,0 +27,2 @@
++Repeat the option for each ingredient, for example `--ingredients tplx --ingredients '~tNl' --ingredients '~tND'`. A comma-separated value is one key and can select zero stored tasks. Check the selected run and ingredients before treating a successful exit as evidence.
++

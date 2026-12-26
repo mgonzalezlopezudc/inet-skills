@@ -1,5 +1,9 @@
 # Skill decision evaluations
 
+For failures observed in local Codex and Antigravity sessions, see the
+[fleet replay suite](fleet/README.md). It scores actual tool effects and
+first actions separately from the synthetic decision cases below.
+
 These six small, synthetic cases measure decisions from supplied evidence. They do not execute
 INET or establish simulator correctness. The project fixture deliberately relocates internal
 guidance and requires release-mode verification through a wrapper.

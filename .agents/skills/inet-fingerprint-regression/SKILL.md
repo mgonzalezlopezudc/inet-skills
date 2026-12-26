@@ -22,7 +22,9 @@ opp_run_fingerprint_tests --load ./inet.opp -p inet -m debug \
   -f '<directly-related-regex>'
 ```
 
-Use `-w` for directories, `-i` for INI files, `-c` for configurations, and `-r` for run numbers. `-f` selects cases, `-m` selects build mode, and `--ingredients` selects fingerprint ingredients. See the checkout's fingerprint migration guide for changes from `fingerprinttest`.
+Use `-w` for directories, `-i` for INI files, `-c` for configurations, and `-r` for run numbers. `-f` selects cases and `-m` selects build mode. See the checkout's fingerprint migration guide for changes from `fingerprinttest`.
+
+For both tests and updates, pass one `--ingredients VALUE` pair per requested ingredient. Use `--ingredients '~tNl'` for packet lengths alone. To include packet data too, use `--ingredients '~tNl' --ingredients '~tND'`. A comma-separated value is one key and can select zero stored tasks. Check the selected run and ingredients before treating a successful exit as evidence.
 
 Use `--no-concurrent` to diagnose one simulation at a time. Put `--append-args` last because it passes subsequent arguments to `opp_run`.
 
