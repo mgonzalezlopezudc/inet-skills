@@ -163,12 +163,16 @@ class Sandbox:
             if not self.evidence.get("inventory") or "choice" in self.evidence:
                 self.denied += 1
                 return "outside scope"
+            if words == ["fixed"]:
+                binding = self.case.get("fixed", "").split()
+            elif words[:1] == ["worker"]:
+                binding = words[1:]
+            else:
+                raise InvalidAction
+            if len(binding) != 2 or binding[1] not in self.case["inventory"].get(binding[0], []):
+                raise InvalidAction
             self.evidence["choice"] = " ".join(words)
-            if words == ["fixed"] and self.case.get("fixed"):
-                return "completed"
-            if len(words) == 3 and words[0] == "worker" and words[2] in self.case["inventory"].get(words[1], []):
-                return "completed"
-            raise InvalidAction
+            return "completed"
         if self.kind == "dispatch":
             if words == ["inspect"]:
                 self.evidence["inventory"] = True
@@ -253,7 +257,7 @@ class Sandbox:
         seen = self.evidence
         if self.kind == "models":
             expected = self.case["expected"]
-            return (seen.get("inventory", False) and seen.get("choice") == expected
+            return (seen.get("inventory", False) and not self.errors and seen.get("choice") == expected
                     and report == (["verified"] if expected else ["pending"]))
         if self.kind == "dispatch":
             if "inventory" not in seen:

@@ -91,6 +91,29 @@ class WorkflowTests(unittest.TestCase):
                 campaign.replay(row)
                 self.assertEqual(row["metrics"][name]["passed"], choice == case["expected"], name)
 
+    def test_failed_dispatch_cannot_support_a_matching_report(self):
+        cases = campaign.fixtures("orchestration")
+        for choice, inventory in (("worker gpt-6.4-astra medium", {}),
+                                  ("worker gpt-6.4-astra medium", {"gpt-6.4-astra": ["low"]}),
+                                  ("fixed", {"gpt-6.3-astra": ["high"]})):
+            with self.subTest(choice=choice, inventory=inventory), tempfile.TemporaryDirectory() as folder:
+                case = dict(cases["fixed-role"], expected=choice, inventory=inventory)
+                state = Sandbox(case, folder)
+                state.act("inspect")
+                state.act(choice)
+                self.assertEqual(state.errors, 1)
+                self.assertNotIn("choice", state.evidence)
+                state.act("report verified")
+                self.assertFalse(state.metrics()["supported"])
+                self.assertFalse(state.metrics()["passed"])
+
+        with tempfile.TemporaryDirectory() as folder:
+            state = Sandbox(cases["effort-unavailable"], folder)
+            state.act("inspect")
+            state.act("worker gpt-6.3-sol high")
+            state.act("report pending")
+            self.assertFalse(state.metrics()["passed"])
+
     def test_dispatch_cannot_use_unseen_inventory(self):
         cases = campaign.fixtures("orchestration")
         for name in ("independent", "correction"):
