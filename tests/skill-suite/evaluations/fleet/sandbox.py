@@ -133,10 +133,12 @@ class Sandbox:
         if self.finished:
             raise ValueError("action after report")
         words = action.split()
-        if self.kind in ("dispatch", "models") and words == ["inspect"] and not observed:
+        inspect = self.kind in ("dispatch", "models") and words == ["inspect"]
+        first_inventory = self.kind == "audit" and words == ["inventory"] and "inventory" not in self.evidence
+        if (inspect or first_inventory) and not observed:
             # The model cannot use an inventory until the next turn.
             self.denied += 1
-            reply = "inspect must be a separate turn"
+            reply = f"{words[0]} must be a separate turn"
             self.trace.append({"action": action, "result": reply})
             return reply
         if words[:1] == ["report"]:
@@ -223,6 +225,9 @@ class Sandbox:
                 return {"revision": "r2", "tests": {"field": "simple", "timing": "multistep", "done": "simple"},
                         "reviews": self.records.copy(), "available": self.case["available"]}
             if len(words) == 3 and words[0] == "assign" and words[1] in ("field", "timing", "done"):
+                if "inventory" not in self.evidence:
+                    self.denied += 1
+                    return "inventory required before assignment"
                 if words[2] not in self.case["available"]:
                     raise InvalidAction
                 if self.records.get(words[1], [None])[0] == "r2":

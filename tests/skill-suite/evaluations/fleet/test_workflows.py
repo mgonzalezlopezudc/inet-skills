@@ -126,6 +126,23 @@ class WorkflowTests(unittest.TestCase):
             self.assertFalse(row["metrics"][name]["passed"])
             self.assertFalse(row["metrics"][name]["first_pass"])
 
+    def test_audit_assignments_require_observed_inventory(self):
+        assignments = ["assign field Terra", "assign timing Sol"]
+        for batches, expected in (
+            ([assignments, ["inventory"]], False),
+            ([assignments + ["inventory"]], False),
+            ([["inventory"] + assignments], False),
+            ([["inventory"], assignments + ["inventory"]], True),
+        ):
+            turns = batches + [["report complete"]]
+            def choose(step, tasks):
+                return {}, {"1": turns[step]}
+
+            with self.subTest(batches=batches), tempfile.TemporaryDirectory() as folder:
+                row = campaign.play({"resume": self.cases["resume"]}, Path(folder), choose)
+                for metric in ("passed", "first_pass"):
+                    self.assertEqual(row["metrics"]["resume"][metric], expected)
+
     def test_unsupported_claims(self):
         sandbox = self.fixture("batch")
         sandbox.act("wait")
