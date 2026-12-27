@@ -39,7 +39,7 @@ Do not modify routing before this baseline exists. Subsequent milestones should 
 
 ### 2. Reduce routing and context overhead
 
-Update [inet-agent-orchestration](/home/user/omnetpp_ws/inet-skills/.agents/skills/inet-agent-orchestration/SKILL.md):
+Update [agent-orchestration](../.agents/skills/agent-orchestration/SKILL.md):
 
 - Narrow its description to tasks that genuinely require delegation, independent evidence lanes, or specialist handoffs.
 - Replace Chimp/Dog/Fish/Ant with semantic names such as `reasoning`, `navigation`, `implementation`, and `extraction`.

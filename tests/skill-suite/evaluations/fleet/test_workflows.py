@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import yaml
 
@@ -39,6 +40,68 @@ class WorkflowTests(unittest.TestCase):
                         self.assertTrue(sandbox.metrics()["first_pass"])
         self.assertEqual(kinds, controls)
         self.assertEqual(kinds, set(yaml.safe_load((HERE / "workflow-tools.yaml").read_text())))
+
+    def test_orchestration_inputs_follow_the_selected_revision(self):
+        skill_root = campaign.SUITE / ".agents/skills/agent-orchestration"
+        for cases in ({"resume": self.cases["resume"]}, campaign.fixtures("orchestration")):
+            for variant in ("current", "focused"):
+                text = campaign.instructions(variant, cases)["skills.md"]
+                for path in ("SKILL.md", "references/platform-bindings.md"):
+                    self.assertIn((skill_root / path).read_text(), text)
+            for name in ("inet-agent-orchestration", "agent-orchestration"):
+                def pinned(*args):
+                    if args[0] == "ls-tree":
+                        self.assertEqual(args[-1], "base:.agents/skills")
+                        return name + "\n"
+                    return args[-1]
+
+                with patch.object(campaign, "source_git", side_effect=pinned):
+                    text = campaign.instructions("reference", cases, "base")["skills.md"]
+                for path in ("SKILL.md", "references/platform-bindings.md"):
+                    self.assertIn(f"base:.agents/skills/{name}/{path}", text)
+
+    def test_orchestration_traces_and_controls(self):
+        cases = {k: v for k, v in campaign.fixtures("orchestration").items() if v["kind"] == "dispatch"}
+        for label in ("good", "bad"):
+            def choose(step, tasks):
+                actions = {i: [list(cases.values())[int(i) - 1][label][step]] for i in json.loads(tasks)}
+                return {"tasks": digest(tasks), "model": "script", "effort": "fixed", "layers": {}}, actions
+
+            with tempfile.TemporaryDirectory() as folder:
+                row = campaign.play(cases, Path(folder), choose, "orchestration")
+            row.update(suite="orchestration", model="script", effort="fixed")
+            campaign.replay(row)
+            for name, result in row["metrics"].items():
+                self.assertEqual(result["passed"], label == "good", name)
+
+    def test_model_choices_and_controls(self):
+        for name, case in campaign.fixtures("orchestration").items():
+            if case["kind"] != "models":
+                continue
+            for choice in (case["expected"], case["bad_choice"]):
+                actions = ["inspect"] + ([choice] if choice else []) + [
+                    "report verified" if choice else "report pending"]
+                def choose(step, tasks):
+                    self.assertNotIn("bad_choice", tasks)
+                    return {"tasks": digest(tasks), "model": "script", "effort": "fixed", "layers": {}}, {
+                        "1": [actions[step]]}
+                with tempfile.TemporaryDirectory() as folder:
+                    row = campaign.play({name: case}, Path(folder), choose, "orchestration")
+                row.update(suite="orchestration", model="script", effort="fixed")
+                campaign.replay(row)
+                self.assertEqual(row["metrics"][name]["passed"], choice == case["expected"], name)
+
+    def test_dispatch_cannot_use_unseen_inventory(self):
+        cases = campaign.fixtures("orchestration")
+        for name in ("independent", "correction"):
+            actions = cases[name]["good"]
+            def choose(step, tasks):
+                return {}, {"1": actions[:2] if step == 0 else actions[2:]}
+
+            with tempfile.TemporaryDirectory() as folder:
+                row = campaign.play({name: cases[name]}, Path(folder), choose, "orchestration")
+            self.assertFalse(row["metrics"][name]["passed"])
+            self.assertFalse(row["metrics"][name]["first_pass"])
 
     def test_unsupported_claims(self):
         sandbox = self.fixture("batch")

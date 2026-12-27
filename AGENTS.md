@@ -2,7 +2,7 @@
 
 The skill source is maintained separately from an INET checkout and must remain usable without a local deployment of its skills.
 
-Handle bounded tasks directly. For delegation or independent specialist review, follow [INET agent orchestration](.agents/skills/inet-agent-orchestration/SKILL.md) for role selection, reasoning effort, context and cost controls.
+Handle bounded tasks directly. For delegation or independent specialist review, follow [agent orchestration](.agents/skills/agent-orchestration/SKILL.md) for role selection, reasoning effort, context and cost controls.
 
 For work that depends on INET project requirements, follow [project guidance discovery](.agents/references/project-guidance-discovery.md) in the active INET checkout.
 
@@ -10,7 +10,7 @@ On this host, use `~/omnetpp` for all OMNeT++ work except commands that require 
 
 For commit messages and pull request descriptions in this repository, follow the [writing guidance for human reviewers](.agents/skills/inet-pull-request-authoring/SKILL.md#write-descriptions-for-human-review).
 
-Before changing a Codex specialist binding, verify the model and effort against the active runner. Update `CODEX_MODEL_EFFORTS` in `scripts/validate_skill_suite.py` when the supported choices change. Keep role assignments in the manifest.
+Specify Codex role preferences by family and effort in the manifest. Use an exact model only for a required pin. Verify changes against the active runner. The offline inventory in `scripts/validate_skill_suite.py` supplies concrete TOML defaults. The global orchestrator resolves live versions at dispatch.
 
 Run the following checks after changes on a POSIX host with Python 3.11 or newer, `yaml` and `jsonschema`. The fingerprint tests use `fcntl.flock`. These checks verify package structure and executable helpers, including walkthrough validation. Use the [decision evaluations](tests/skill-suite/evaluations/README.md) to assess agent behavior separately.
 
@@ -35,6 +35,10 @@ For the optional IEEE checks, set `INET_STANDARDS_CORPUS` to the shared IEEE ind
 In `.agents/skill-suite.yaml`, declare skill-local files under `resources` relative to the skill directory. Use `deployment_files` for files elsewhere in the repository, with paths relative to its root. The packager includes `SKILL.md` and generated metadata automatically.
 
 List skills required in the same profile under `dependencies`. Use `routes_to` for optional handoffs named in backticks. A Markdown link to another skill requires a dependency.
+
+Set `specialists: true` on each package profile that should ship registered roles and their configuration. Profile inheritance combines skill lists only. The skills-only component always omits specialist settings. Keep the shared `agent-orchestration` skill usable outside INET. Put project-specific role assignments in the manifest and escalation preferences in the generated model catalog.
+
+Maintain the global skill in `${CODEX_HOME:-$HOME/.codex}/skills/agent-orchestration` independently of this checkout. Bundle a copy in `.agents/skills/agent-orchestration` for standalone packages. When updating it, compare both directories, copy the changed instructions and resources, and synchronize UI fields through the manifest. Verify the result with `python3 scripts/validate_skill_suite.py --check --global-orchestration "${CODEX_HOME:-$HOME/.codex}/skills/agent-orchestration"`. Ordinary builds and CI require only the bundled files.
 
 Validate an isolated profile outside the repository. Use a fresh output directory for each profile. The default profile exercises both platforms' specialist bindings.
 

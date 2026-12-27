@@ -70,7 +70,7 @@ def package_profile(
     if validation.errors:
         return [], validation.errors
 
-    for relative in sorted(deployment_inventory(root, manifest, set(skills), components)):
+    for relative in sorted(deployment_inventory(root, manifest, set(skills), components, profile=profile_name)):
         destination = output / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / relative, destination)

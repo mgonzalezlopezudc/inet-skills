@@ -36,6 +36,12 @@ The [workflow fixtures](workflows.yaml) each have a positive and a negative trac
 
 The model selects bounded operations. The harness performs them and returns observations for up to five turns with five actions per task per turn. A final report must be the only action for its task in that turn, after the model receives the results. Git mutations run only in disposable repositories. This suite never pushes, deploys a site, launches reviewers or runs a full INET simulation. A clean link check alone cannot establish that an illustration exists. For example, the missing route figure becomes fallback text, leaving zero broken links.
 
+## Check orchestration
+
+Use `--suite orchestration` for fresh review, correction follow-up, single-agent work and an unverifiable hard allowance. Run the default workflow suite with `--cases resume unavailable` for audit integration. Both load the coordinator and platform guidance from each side of the comparison. The reference loader resolves the old skill name when the pinned tree predates the rename.
+
+The portable tests replay scripted decisions against a simulated agent registry. Model cases use synthetic inventories to check numeric version ordering, family and effort selection, a stale fixed role, explicit pins, missing effort and an ongoing batch. The IDs in the fixtures do not describe actual releases. Only a live campaign measures model decisions. Neither mode starts actual reviewers.
+
 ## Check a fingerprint skill edit
 
 The [selection cases](selection.yaml) ask for explicit updater arguments before the model sees any results. One task needs three keys, the control just one. A preview returns the selected keys and never writes a baseline. Each variant goes first once with two repetitions.

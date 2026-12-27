@@ -124,7 +124,7 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             for name, spec in manifest["specialists"].items():
                 codex = spec["codex"]
                 ag = spec["antigravity"]
-                self.assertIn(f"{codex['model']} / {codex['effort']}", catalog_text)
+                self.assertIn(f"{codex['family']} / {codex['effort']}", catalog_text)
                 self.assertIn(f"{ag['model']} / {ag['effort']} ({ag['tier']})", catalog_text)
                 self.assertTrue((root / f".codex/agents/{name}.toml").is_file())
                 ag_path = root / f".agents/agents/{name}.md"
@@ -156,6 +156,14 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             self.assertTrue(any("MODELS.md" in e for e in validation.errors), validation.errors)
             self.assertTrue(any("obsolete platform directory" in e for e in validation.errors), validation.errors)
 
+    def test_offline_role_defaults_compare_numeric_versions(self):
+        from unittest.mock import patch
+        with patch.dict(VALIDATOR.CODEX_MODEL_EFFORTS, {"gpt-6.9-sol": set(), "gpt-6.10-sol": set()}):
+            self.assertEqual(VALIDATOR.codex_binding({"family": "sol"}), "gpt-6.10-sol")
+            self.assertEqual(VALIDATOR.codex_binding({"model": "gpt-6.9-sol"}), "gpt-6.9-sol")
+            with self.assertRaises(ValueError):
+                VALIDATOR.codex_binding({"family": "sol", "model": "gpt-6.9-sol"})
+
     def test_model_efforts_are_platform_and_model_specific(self):
         manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
         roles = manifest["specialists"]
@@ -169,9 +177,9 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             validation = VALIDATOR.Validation()
             VALIDATOR.validate_specialists(root, manifest, validation, write_metadata=True)
             self.assertEqual([], validation.errors)
-            roles["inet-reviewer"]["codex"]["model"] = "gpt-6.2-sol"
+            roles["inet-reviewer"]["codex"] = {"model": "gpt-6.2-sol", "effort": "persistent"}
             roles["inet-implementer"]["codex"]["effort"] = "ultra"
-            roles["inet-navigator"]["codex"]["model"] = "gpt-typo"
+            roles["inet-navigator"]["codex"] = {"model": "gpt-typo", "effort": "medium"}
             roles["inet-reviewer"]["antigravity"]["effort"] = "max"
             VALIDATOR.validate_specialists(root, manifest, validation)
             for diagnostic in ("invalid effort 'persistent' for gpt-6.2-sol",
@@ -281,9 +289,43 @@ class SkillSuiteValidatorTest(unittest.TestCase):
             )
             self.assertTrue((output / ".agents" / "schemas" / "verification-result-v1.schema.json").is_file())
 
+    def test_global_orchestration_is_independent_and_matches_bundle(self):
+        source = ROOT / ".agents/skills/agent-orchestration"
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "global"
+            target.symlink_to(source)
+            validation = VALIDATOR.Validation()
+            VALIDATOR.check_global_orchestration(ROOT, target, validation)
+            self.assertTrue(validation.errors)
+            target.unlink()
+            shutil.copytree(source, target)
+            validation = VALIDATOR.Validation()
+            VALIDATOR.check_global_orchestration(ROOT, target, validation)
+            self.assertFalse(validation.errors)
+            (target / "references/platform-bindings.md").unlink()
+            (target / "SKILL.md").write_text("different")
+            (target / "extra.md").touch()
+            VALIDATOR.check_global_orchestration(ROOT, target, validation)
+            self.assertEqual(len(validation.errors), 3)
+
+    def test_specialist_packaging_is_independent_of_orchestration(self):
+        manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
+        # A standalone results profile can opt into both platforms without a coordinator.
+        manifest["profiles"]["results"]["specialists"] = True
+        skills = set(manifest["profiles"]["results"]["skills"])
+        files = VALIDATOR.deployment_inventory(ROOT, manifest, skills, profile="results")
+        for path in (".codex/agents/inet-results-analyst.toml", ".agents/agents/inet-results-analyst.md",
+                     "MODELS.md", ".codex/config.toml"):
+            self.assertIn(Path(path), files)
+        self.assertNotIn(Path(".codex/agents/inet-reviewer.toml"), files)
+        manifest["profiles"]["results"]["specialists"] = "false"
+        validation = VALIDATOR.Validation()
+        VALIDATOR.validate_dependencies_and_profiles(manifest, validation)
+        self.assertTrue(any("results.specialists" in error for error in validation.errors))
+
     def test_profiles_only_register_supported_specialists(self) -> None:
         manifest = VALIDATOR.load_yaml(ROOT / ".agents/skill-suite.yaml")
-        for profile in ("core", "wifi", "history", "results", "default", "walkthrough"):
+        for profile in ("core", "wifi", "history", "results", "janus", "default", "walkthrough"):
             with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 subprocess.run(["git", "init", "-q", str(root)], check=True)
@@ -307,9 +349,14 @@ class SkillSuiteValidatorTest(unittest.TestCase):
                 self.assertFalse((output / ".antigravity").exists())
                 for directory_name, pattern in ((".codex/agents", "*.toml"), (".agents/agents", "*.md")):
                     roles = {p.stem for p in (output / directory_name).glob(pattern)}
+                    if profile in {"results", "janus"}:
+                        self.assertFalse(roles)
+                        self.assertFalse((output / "MODELS.md").exists())
+                        self.assertFalse((output / ".codex/config.toml").exists())
+                        continue
                     self.assertEqual("inet-wifi-specialist" in roles, profile in {"wifi", "default", "walkthrough"})
                     self.assertEqual("inet-results-analyst" in roles, profile in {"default", "walkthrough"})
-                    self.assertEqual("inet-reviewer" in roles, profile != "results")
+                    self.assertIn("inet-reviewer", roles)
                     for role in roles:
                         self.assertTrue(set(manifest["specialists"][role]["dependencies"]) <= set(skills))
                     if roles and directory_name == ".codex/agents":
@@ -326,7 +373,8 @@ class SkillSuiteValidatorTest(unittest.TestCase):
                 self.assertEqual((output / ".agents/agents").exists(), mode in ("full", "antigravity"))
                 self.assertEqual((output / "MODELS.md").exists(), mode != "skills")
                 self.assertTrue((output / ".agents/scripts/normalize_verification.py").is_file())
-                for name in ("omnetpp-fixture-review", "omnetpp-run-checks", "simulation-conformance-review"):
+                self.assertTrue((output / ".agents/skills/agent-orchestration/references/platform-bindings.md").is_file())
+                for name in ("agent-orchestration", "omnetpp-fixture-review", "omnetpp-run-checks", "simulation-conformance-review"):
                     skill = Path(".agents/skills") / name
                     for rel in ("SKILL.md", "agents/openai.yaml"):
                         packaged = output / skill / rel

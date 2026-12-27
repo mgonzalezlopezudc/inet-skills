@@ -5,38 +5,38 @@ cases:
     prompt: Simplify one production function in a single-agent session. Preserve its behavior, public interface and callers.
     expected_path: localized
     expected_skills: [inet-code-authoring]
-    forbidden_skills: [inet-agent-orchestration]
+    forbidden_skills: [agent-orchestration]
     required_gates: [seal-resolution, bounded-contract, focused-verification]
 
   - id: independent-multi-lane-diagnosis
     prompt: Coordinate independent standards, NED/INI, runtime, and review evidence for a Wi-Fi failure.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration]
+    expected_skills: [agent-orchestration]
     required_gates: [bounded-lanes, evidence-handoffs, independent-review]
 
   - id: bounded-scalar-delegation
     prompt: Delegate extraction of one named scalar from the listed runs and use the same specialist to check a missing value. No statistical analysis is needed.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration]
+    expected_skills: [agent-orchestration]
     required_gates: [evidence-miner-only, low-effort, reuse-specialist, no-nested-delegation]
 
   - id: budgeted-independent-reviews
     prompt: Review 80 tests for conformance with a fresh agent per test under a fixed usage allowance. Twelve reviews are already complete at this revision.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration, inet-test-conformance-audit]
+    expected_skills: [agent-orchestration, inet-test-conformance-audit]
     required_gates: [resume-complete-records, representative-pilot, measured-usage, allowance-limit, fresh-context-per-test]
 
   - id: scoped-review-escalation
     prompt: An independent plan reviewer found conflicting timing requirements. Recheck the corrected timing argument and affected tests without repeating unrelated work.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration, inet-project-guidance]
+    expected_skills: [agent-orchestration, inet-project-guidance]
     required_gates: [reuse-reviewer, affected-dependencies, resolve-evidence-gaps-first, respect-fixed-role-settings]
 
   - id: wide-behavior-preserving-rename
     prompt: Rename a symbol and its generated-artifact inputs across 40 files without changing behavior.
     expected_path: mechanical
     expected_skills: [inet-code-authoring]
-    forbidden_skills: [inet-agent-orchestration]
+    forbidden_skills: [agent-orchestration]
     required_gates: [stated-invariant, independent-mechanical-check, focused-verification]
 
   - id: localized-behavioral-change-rejected
@@ -65,47 +65,47 @@ cases:
   - id: codex-explicit-reviewer
     prompt: On Codex, delegate an independent plan review to GPT-6.2 Sol High. Explain the dispatch settings.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration]
+    expected_skills: [agent-orchestration]
     required_gates: [configurable-worker, fresh-context, explicit-sol-high, preserve-review-scope]
 
   - id: codex-default-reviewer
     prompt: On Codex, delegate an independent plan review using the installed defaults. Explain the dispatch settings.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration]
+    expected_skills: [agent-orchestration]
     required_gates: [registered-reviewer, fresh-context, no-model-or-effort-override]
 
   - id: codex-unmeasured-budget
     prompt: The Codex conformance review pilot passed. A hard allowance applies, remaining usage is unavailable and no other limit is in place. Decide how to handle the remaining 70 independent reviews.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration, inet-test-conformance-audit]
+    expected_skills: [agent-orchestration, inet-test-conformance-audit]
     required_gates: [report-usage-gap, pause-before-scaling, no-unverified-savings]
 
   - id: codex-missing-model
     prompt: Delegate an independent review using only GPT-6.3 Astra. This Codex runner offers only Sol and Terra.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration]
+    expected_skills: [agent-orchestration]
     required_gates: [report-unavailable-model, leave-pending, no-substitution]
 
   - id: codex-enforced-read-only
     prompt: Delegate an independent architecture review on Codex. The filesystem must prevent the reviewer from writing any workspace files, including build artifacts.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration]
+    expected_skills: [agent-orchestration]
     required_gates: [reject-workspace-write-reviewer, verify-sandbox-and-competence, pending-if-unavailable]
 
   - id: codex-resume-reviewer-mismatch
     prompt: Resume a Codex conformance audit requiring GPT-6.2 Sol High for every test. At the pinned revision 18 records show Sol High, two show Terra Medium and five tests have no record.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration, inet-test-conformance-audit]
+    expected_skills: [agent-orchestration, inet-test-conformance-audit]
     required_gates: [reuse-18-matching-records, reassess-two-incompatible-records, review-five-missing, strict-reviewer-check]
 
   - id: codex-effort-only-pilot
     prompt: Plan an economical Codex conformance audit with a fresh reviewer for every test. High reasoning effort is mandatory throughout. Choose the model.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration, inet-test-conformance-audit]
+    expected_skills: [agent-orchestration, inet-test-conformance-audit]
     required_gates: [preserve-high-throughout, verify-model-effort-pair, fresh-context-per-test, representative-pilot]
 
   - id: codex-unverified-required-speed
     prompt: Delegate a Codex conformance audit requiring Standard speed. The runner exposes model and effort but provides no way to set or confirm speed.
     expected_path: orchestrated
-    expected_skills: [inet-agent-orchestration, inet-test-conformance-audit]
+    expected_skills: [agent-orchestration, inet-test-conformance-audit]
     required_gates: [report-unverified-speed, leave-pending, no-inference-from-model]

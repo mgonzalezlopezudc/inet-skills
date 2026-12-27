@@ -39,7 +39,7 @@ SKILLS = {
 def fixtures(suite="workflows"):
     if suite == "workflows":
         return yaml.safe_load((HERE / "workflows.yaml").read_text())
-    if suite in ("transfer", "selection"):
+    if suite in ("transfer", "selection", "orchestration"):
         return yaml.safe_load((HERE / f"{suite}.yaml").read_text())["cases"]
     raise ValueError("Unknown suite")
 
@@ -57,6 +57,15 @@ def instructions(variant, cases, revision=None):
         paths = [] if kinds == {"selection"} else [source / "references/command-execution.md"]
         for kind in sorted(kinds):
             paths.extend(source / "skills" / path for path in SKILLS.get(kind, []))
+        if kinds & {"audit", "dispatch", "models"}:
+            name = "agent-orchestration"
+            if variant == "reference":
+                # Resolve the rename in the pinned tree, never against the working copy.
+                names = source_git("ls-tree", "--name-only", revision + ":.agents/skills").splitlines()
+                if name not in names:
+                    name = "inet-agent-orchestration"
+            folder = source / "skills" / name
+            paths.extend([folder / "SKILL.md", folder / "references/platform-bindings.md"])
         if variant == "reference":
             files["skills.md"] = "\n\n".join(
                 source_git("show", f"{revision}:{path.relative_to(SUITE)}") for path in paths)
@@ -65,6 +74,8 @@ def instructions(variant, cases, revision=None):
     if variant == "focused":
         files["system.md"] += "\n" + (HERE / "candidate/workflows.md").read_text()
     files["tools.md"] = PROTOCOL
+    if "models" in {case["kind"] for case in cases.values()}:
+        files["tools.md"] = PROTOCOL.replace("without punctuation", "with punctuation only in exact model IDs")
     return files
 
 
@@ -78,12 +89,11 @@ def visible(cases, tools, states):
 
 
 def play(cases, folder, choose, suite="workflows"):
-    if suite in ("transfer", "selection"):
+    if suite != "workflows":
         tools = yaml.safe_load((HERE / f"{suite}.yaml").read_text())["tools"]
-        fixture_type = Transfer
     else:
         tools = yaml.safe_load((HERE / "workflow-tools.yaml").read_text())
-        fixture_type = Sandbox
+    fixture_type = Transfer if suite in ("transfer", "selection") else Sandbox
     states = {}
     for i, (name, case) in enumerate(cases.items(), 1):
         path = folder / str(i)
@@ -115,7 +125,7 @@ def play(cases, folder, choose, suite="workflows"):
 
 def collect(cases, files, model, effort, suite):
     def choose(step, tasks):
-        request = PROTOCOL + "\nProject guidance\n" + files["skills.md"]
+        request = files["tools.md"] + "\nProject guidance\n" + files["skills.md"]
         return infer(files, tasks, request + f"\nTurn {step+1}/5\n" + tasks, model, effort)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -303,7 +313,7 @@ if __name__ == "__main__":
     live.add_argument("--repeat", type=int, default=1)
     live.add_argument("--model", default="gpt-6.1-terra")
     live.add_argument("--effort", default="high")
-    live.add_argument("--suite", choices=["workflows", "transfer", "selection"], default="workflows")
+    live.add_argument("--suite", choices=["workflows", "transfer", "selection", "orchestration"], default="workflows")
     live.add_argument("--cases", nargs="+", metavar="NAME")
     offline = commands.add_parser("replay")
     offline.add_argument("path", type=Path)

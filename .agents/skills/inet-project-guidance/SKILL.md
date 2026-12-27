@@ -13,7 +13,7 @@ Follow the plan procedure and its linked design guidance. Trace the effective ca
 
 Check the current series and protocol-test artifact requirements independently of the plan procedure's approval status. Record approval against the plan revision and scope.
 
-Use [inet-agent-orchestration](../inet-agent-orchestration/SKILL.md#implementation-plan-handoffs) when independent investigations can change the design or verification, or when the task calls for independent plan review. For a small plan with clear ownership and direct verification, follow the checkout's plan checklist directly.
+Use `agent-orchestration` when independent investigations can change the design or verification, or when the task calls for independent plan review. For a small plan with clear ownership and direct verification, follow the checkout's plan checklist directly.
 
 ## Edit contributor documents
 

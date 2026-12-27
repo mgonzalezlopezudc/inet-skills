@@ -44,7 +44,7 @@ verification_results:
 specialists:
   inet-evidence-miner:
     dependencies: []
-    codex: {model: gpt-6.1-terra, effort: low}
+    codex: {family: terra, effort: low}
     antigravity: {model: gemini-4-hydrogen, effort: low, tier: flash}
     sandbox_mode: read-only
     nickname_candidates: ["Index","Ledger","Sieve"]
@@ -56,7 +56,7 @@ specialists:
 
   inet-implementer:
     dependencies: [inet-architectural-requirements, inet-code-authoring]
-    codex: {model: gpt-6.1-terra, effort: high}
+    codex: {family: terra, effort: high}
     antigravity: {model: gemini-4-hydrogen, effort: high, tier: flash}
     sandbox_mode: workspace-write
     nickname_candidates: ["Builder","Mechanic","Artificer"]
@@ -68,7 +68,7 @@ specialists:
 
   inet-navigator:
     dependencies: [inet-architectural-requirements, inet-ned-ini-analysis]
-    codex: {model: gpt-6.1-terra, effort: medium}
+    codex: {family: terra, effort: medium}
     antigravity: {model: gemini-4-hydrogen, effort: medium, tier: flash}
     sandbox_mode: read-only
     nickname_candidates: ["Cartographer","Pathfinder","Surveyor"]
@@ -78,7 +78,7 @@ specialists:
 
   inet-regression-guard:
     dependencies: [inet-regression-testing, inet-unit-tests, inet-fingerprint-regression]
-    codex: {model: gpt-6.2-sol, effort: medium}
+    codex: {family: sol, effort: medium}
     antigravity: {model: gemini-4-hydrogen, effort: medium, tier: flash}
     sandbox_mode: workspace-write
     nickname_candidates: ["Sentinel","Invariant","Gatekeeper"]
@@ -90,7 +90,7 @@ specialists:
 
   inet-results-analyst:
     dependencies: [omnetpp-result-analysis, omnetpp-result-plotting]
-    codex: {model: gpt-6.2-sol, effort: medium}
+    codex: {family: sol, effort: medium}
     antigravity: {model: gemini-4-hydrogen, effort: medium, tier: flash}
     sandbox_mode: workspace-write
     nickname_candidates: ["Vector","Scalar","Histogram"]
@@ -102,7 +102,7 @@ specialists:
 
   inet-reviewer:
     dependencies: [inet-project-guidance, inet-code-review, inet-architectural-requirements, ieee-standards]
-    codex: {model: gpt-6.3-astra, effort: medium}
+    codex: {family: astra, effort: medium}
     antigravity: {model: gemini-4-neon, effort: high, tier: pro, tools: [read_file, run_command, manage_task]}
     sandbox_mode: workspace-write
     nickname_candidates: ["Auditor","Verifier","Custodian"]
@@ -116,7 +116,7 @@ specialists:
 
   inet-simulation-detective:
     dependencies: [inet-simulation-run]
-    codex: {model: gpt-6.3-astra, effort: medium}
+    codex: {family: astra, effort: medium}
     antigravity: {model: gemini-4-neon, effort: high, tier: pro, tools: [read_file, run_command, manage_task]}
     sandbox_mode: workspace-write
     nickname_candidates: ["Trace","Sleuth","Pulse"]
@@ -128,7 +128,7 @@ specialists:
 
   inet-wifi-specialist:
     dependencies: [inet-80211-packet-debugging, ieee80211-standards, inet-80211-regression-testing, inet-architectural-requirements]
-    codex: {model: gpt-6.3-astra, effort: medium}
+    codex: {family: astra, effort: medium}
     antigravity: {model: gemini-4-neon, effort: high, tier: pro}
     sandbox_mode: read-only
     nickname_candidates: ["Beacon","Spectrum","Airtime"]
@@ -140,13 +140,15 @@ specialists:
 
 profiles:
   default:
+    specialists: true
     extends: [wifi, results, history]
     skills: []
   core:
+    specialists: true
     skills:
       - flexray-standards
       - ieee-standards
-      - inet-agent-orchestration
+      - agent-orchestration
       - inet-architectural-requirements
       - inet-build-debug-modes
       - inet-cmdenv-log-analysis
@@ -170,6 +172,7 @@ profiles:
       - omnetpp-run-checks
       - simulation-conformance-review
   wifi:
+    specialists: true
     extends: [core]
     skills:
       - etsi-its-standards
@@ -184,6 +187,7 @@ profiles:
       - omnetpp-result-analysis
       - omnetpp-result-plotting
   history:
+    specialists: true
     extends: [core]
     skills:
       - inet-branch-cleanup
@@ -194,6 +198,7 @@ profiles:
   janus:
     skills: [janus-standards]
   walkthrough:
+    specialists: true
     extends: [wifi, results]
     skills: [inet-80211-walkthrough-writer]
 
@@ -203,7 +208,7 @@ skills:
       display_name: INET Project Guidance
       short_description: Use current project documents for plans and contributor policy
       default_prompt: Use $inet-project-guidance to follow the active INET project map for this plan or document task. Read the applicable current documents before you select requirements, formats, checks, or approvals.
-    dependencies: [inet-agent-orchestration]
+    dependencies: [agent-orchestration]
     required_tools: []
     checkout_requirements:
       required: []
@@ -340,16 +345,14 @@ skills:
         - examples/ieee80211/analysis/README.md
       optional: []
 
-  inet-agent-orchestration:
+  agent-orchestration:
     resources:
       - references/platform-bindings.md
     metadata:
-      display_name: INET Agent Orchestration
-      short_description: Coordinate delegated INET specialist work
-      default_prompt: Use $inet-agent-orchestration to coordinate the independent evidence tasks and specialist handoffs required by this OMNeT++/INET task.
+      display_name: Agent Orchestration
+      short_description: Coordinate specialist work and independent reviews
+      default_prompt: Use $agent-orchestration to assign independent tasks, verify the evidence, and integrate the results.
     dependencies: []
-    routes_to: [inet-architectural-requirements, inet-code-authoring, inet-code-review]
-    deployment_files: [MODELS.md, .codex/config.toml]
     required_tools: []
     checkout_requirements:
       required: []
@@ -678,7 +681,7 @@ skills:
       display_name: INET Test Conformance Audit
       short_description: Audit test assertions against protocol requirements
       default_prompt: Use $inet-test-conformance-audit to assess the pinned tests against the applicable standard. Report assertion verdicts under each fixture and assess the correctness and usefulness of assertions outside the standard.
-    dependencies: [ieee-standards, inet-agent-orchestration, inet-ned-ini-analysis, omnetpp-fixture-review, simulation-conformance-review]
+    dependencies: [ieee-standards, agent-orchestration, inet-ned-ini-analysis, omnetpp-fixture-review, simulation-conformance-review]
     routes_to: [inet-code-review, inet-regression-testing]
     required_tools: [git, python3]
     checkout_requirements:

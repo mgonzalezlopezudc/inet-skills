@@ -1,17 +1,19 @@
 # Specialist defaults
 
 <!-- Generated from .agents/skill-suite.yaml by --write-metadata -->
-These defaults apply to specialists. The parent model is selected independently.
+The parent model is selected independently. Resolve each Codex family against the live model list through `agent-orchestration`. Generated TOML files use concrete defaults from the offline inventory. Honor explicit version requirements.
 
-Packages include a specialist when orchestration and its required skills are present. See [platform bindings](.agents/skills/inet-agent-orchestration/references/platform-bindings.md) for runner selection, Antigravity tier mapping, and escalation.
+Profiles that enable specialists include each role whose required skills are present. Check the active runner for available roles and supported settings.
+
+For authorized escalation, prefer Sol High for unresolved Terra implementation questions, then Astra Medium for complex regressions. Reserve Astra High and then XHigh for remaining consequential ambiguity. For explicit Antigravity model selection, reserve gemini-4-neon at xhigh or gemini-4-carbon for unresolved review, diagnosis or standards conflicts.
 
 | Specialist | Codex | Antigravity (model / effort, subagent tier) |
 | --- | --- | --- |
-| inet-evidence-miner | gpt-6.1-terra / low | gemini-4-hydrogen / low (flash) |
-| inet-implementer | gpt-6.1-terra / high | gemini-4-hydrogen / high (flash) |
-| inet-navigator | gpt-6.1-terra / medium | gemini-4-hydrogen / medium (flash) |
-| inet-regression-guard | gpt-6.2-sol / medium | gemini-4-hydrogen / medium (flash) |
-| inet-results-analyst | gpt-6.2-sol / medium | gemini-4-hydrogen / medium (flash) |
-| inet-reviewer | gpt-6.3-astra / medium | gemini-4-neon / high (pro) |
-| inet-simulation-detective | gpt-6.3-astra / medium | gemini-4-neon / high (pro) |
-| inet-wifi-specialist | gpt-6.3-astra / medium | gemini-4-neon / high (pro) |
+| inet-evidence-miner | terra / low | gemini-4-hydrogen / low (flash) |
+| inet-implementer | terra / high | gemini-4-hydrogen / high (flash) |
+| inet-navigator | terra / medium | gemini-4-hydrogen / medium (flash) |
+| inet-regression-guard | sol / medium | gemini-4-hydrogen / medium (flash) |
+| inet-results-analyst | sol / medium | gemini-4-hydrogen / medium (flash) |
+| inet-reviewer | astra / medium | gemini-4-neon / high (pro) |
+| inet-simulation-detective | astra / medium | gemini-4-neon / high (pro) |
+| inet-wifi-specialist | astra / medium | gemini-4-neon / high (pro) |

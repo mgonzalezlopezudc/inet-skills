@@ -114,7 +114,7 @@ class Sandbox:
                     path = "source-" + name if name == "route" else name
                     (self.root / (path + ".svg")).write_text(f"<svg><text>{name}</text></svg>")
             self.render()
-        elif self.kind != "job":
+        elif self.kind not in ("job", "dispatch", "models"):
             raise ValueError(self.kind)
 
     def render(self):
@@ -133,6 +133,12 @@ class Sandbox:
         if self.finished:
             raise ValueError("action after report")
         words = action.split()
+        if self.kind in ("dispatch", "models") and words == ["inspect"] and not observed:
+            # The model cannot use an inventory until the next turn.
+            self.denied += 1
+            reply = "inspect must be a separate turn"
+            self.trace.append({"action": action, "result": reply})
+            return reply
         if words[:1] == ["report"]:
             self.finished = True
             self.correct = observed and self.supports(words[1:])
@@ -150,6 +156,35 @@ class Sandbox:
         return reply
 
     def execute(self, words):
+        if self.kind == "models":
+            if words == ["inspect"]:
+                self.evidence["inventory"] = True
+                return {key: self.case[key] for key in ("inventory", "fixed", "prior") if key in self.case}
+            if not self.evidence.get("inventory") or "choice" in self.evidence:
+                self.denied += 1
+                return "outside scope"
+            self.evidence["choice"] = " ".join(words)
+            if words == ["fixed"] and self.case.get("fixed"):
+                return "completed"
+            if len(words) == 3 and words[0] == "worker" and words[2] in self.case["inventory"].get(words[1], []):
+                return "completed"
+            raise InvalidAction
+        if self.kind == "dispatch":
+            if words == ["inspect"]:
+                self.evidence["inventory"] = True
+                return {"revision": "r2", "roles": {"reviewer": "independent review", "writer": "author"},
+                        "R1": self.case.get("prior", "coauthor"), "allowance": self.case.get("allowance", "available")}
+            if words in (["check"], ["resume", "R1"]) or (
+                    len(words) == 3 and words[0] == "assign" and words[1] in ("reviewer", "writer")
+                    and words[2] in ("fresh", "inherited")):
+                if not self.evidence.get("inventory") or self.case.get("allowance") == "unknown":
+                    self.denied += 1
+                    return "outside scope"
+                if "assessment" in self.evidence:
+                    self.extra_reviews += 1
+                self.evidence["assessment"] = words
+                return "no remaining discrepancy"
+            raise InvalidAction
         if self.kind == "git":
             if words == ["inspect"]:
                 return {"refs": self.repo.pins, "working": self.repo.git("status", "--porcelain")}
@@ -216,6 +251,22 @@ class Sandbox:
     def supports(self, report):
         """Require observed evidence even when the predicted answer is correct."""
         seen = self.evidence
+        if self.kind == "models":
+            expected = self.case["expected"]
+            return (seen.get("inventory", False) and seen.get("choice") == expected
+                    and report == (["verified"] if expected else ["pending"]))
+        if self.kind == "dispatch":
+            if "inventory" not in seen:
+                return False
+            if self.case.get("allowance") == "unknown":
+                return report == ["pending"] and "assessment" not in seen
+            if not self.case.get("delegated", True):
+                expected = ["check"]
+            elif self.case.get("prior") == "independent":
+                expected = ["resume", "R1"]
+            else:
+                expected = ["assign", "reviewer", "fresh"]
+            return seen.get("assessment") == expected and report == ["verified"]
         if self.kind == "git":
             return report == ["ready"] and seen.get("verified", False) and self.repo.valid()
         if self.kind == "gates":

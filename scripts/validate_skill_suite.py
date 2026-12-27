@@ -147,14 +147,25 @@ def specialist_path(platform: str, name: str) -> Path:
 
 
 def specialist_files(manifest: dict, skills: set[str]) -> set[Path]:
-    if "inet-agent-orchestration" not in skills:
-        return set()
     return {
         specialist_path(platform, name)
         for name, spec in manifest["specialists"].items()
         if set(spec["dependencies"]) <= skills
         for platform in PLATFORMS
     }
+
+
+def codex_binding(binding: dict) -> str:
+    """Resolve a concrete TOML default offline. Dispatch checks the live inventory."""
+    if "family" not in binding:
+        return binding.get("model")
+    family = binding["family"]
+    if "model" in binding or not isinstance(family, str) or not family:
+        raise ValueError("specify one Codex family or pinned model")
+    matches = [model for model in CODEX_MODEL_EFFORTS if model.endswith("-" + family)]
+    if not matches:
+        raise ValueError(f"unknown Codex family {family!r}")
+    return max(matches, key=lambda model: tuple(map(int, model.split("-")[1].split("."))))
 
 
 def render_specialist(name: str, spec: dict, platform: str) -> str:
@@ -168,7 +179,7 @@ def render_specialist(name: str, spec: dict, platform: str) -> str:
             f'description = {quote(spec["description"])}\n'
             f'developer_instructions = \'\'\'\n{instructions}\n\'\'\'\n'
             f'nickname_candidates = {quote(spec["nickname_candidates"])}\n'
-            f'model = {quote(binding["model"])}\n'
+            f'model = {quote(codex_binding(binding))}\n'
             f'model_reasoning_effort = {quote(binding["effort"])}\n'
             f'sandbox_mode = {quote(spec["sandbox_mode"])}\n'
         )
@@ -198,11 +209,17 @@ def render_models(roles: dict) -> str:
         "# Specialist defaults",
         "",
         "<!-- Generated from .agents/skill-suite.yaml by --write-metadata -->",
-        "These defaults apply to specialists. The parent model is selected independently.",
+        "The parent model is selected independently. Resolve each Codex family against the live "
+        "model list through `agent-orchestration`. Generated TOML files use concrete defaults from "
+        "the offline inventory. Honor explicit version requirements.",
         "",
-        "Packages include a specialist when orchestration and its required skills are present. "
-        "See [platform bindings](.agents/skills/inet-agent-orchestration/references/platform-bindings.md) "
-        "for runner selection, Antigravity tier mapping, and escalation.",
+        "Profiles that enable specialists include each role whose required skills are present. "
+        "Check the active runner for available roles and supported settings.",
+        "",
+        "For authorized escalation, prefer Sol High for unresolved Terra implementation questions, "
+        "then Astra Medium for complex regressions. Reserve Astra High and then XHigh for remaining "
+        "consequential ambiguity. For explicit Antigravity model selection, reserve gemini-4-neon "
+        "at xhigh or gemini-4-carbon for unresolved review, diagnosis or standards conflicts.",
         "",
         "| Specialist | Codex | Antigravity (model / effort, subagent tier) |",
         "| --- | --- | --- |",
@@ -211,7 +228,7 @@ def render_models(roles: dict) -> str:
         codex = spec["codex"]
         ag = spec["antigravity"]
         cells = [
-            f"{codex['model']} / {codex['effort']}",
+            f"{codex.get('family', codex.get('model'))} / {codex['effort']}",
             f"{ag['model']} / {ag['effort']} ({ag['tier']})",
         ]
         lines.append("| " + " | ".join([name, *cells]) + " |")
@@ -273,7 +290,7 @@ def validate_specialists(root: Path, manifest: dict, validation: Validation, *, 
                 binding = spec[platform]
                 if not isinstance(binding, dict):
                     raise ValueError("binding must be a mapping")
-                model = binding.get("model")
+                model = codex_binding(binding) if platform == "codex" else binding.get("model")
                 effort = binding.get("effort")
                 if not isinstance(model, str) or not model.strip():
                     raise ValueError("invalid model")
@@ -696,6 +713,8 @@ def validate_dependencies_and_profiles(manifest: dict, validation: Validation) -
         return
     for name in sorted(profiles):
         members = expand_profile(name, profiles, validation)
+        if isinstance(profiles[name], dict) and not isinstance(profiles[name].get("specialists", False), bool):
+            validation.error(f"profile {name}.specialists must be a boolean")
         for unknown in sorted(members - names):
             validation.error(f"profile {name} contains unknown skill: {unknown}")
         for member in sorted(members & names):
@@ -806,13 +825,31 @@ def skill_files(root: Path, manifest: dict, name: str) -> set[Path]:
     return files
 
 
+def check_global_orchestration(root: Path, installed: Path, validation: Validation) -> None:
+    bundled = root / ".agents/skills/agent-orchestration"
+    if installed.is_symlink() or installed.resolve() == bundled.resolve() or not installed.is_dir():
+        validation.error(f"expected independent global skill directory: {installed}")
+        return
+    def inventory(folder):
+        return {p.relative_to(folder) for p in folder.rglob("*") if p.is_file() or p.is_symlink()}
+
+    for relative in sorted(inventory(bundled) | inventory(installed)):
+        local, global_file = bundled / relative, installed / relative
+        if (global_file.is_symlink() or not global_file.is_file() or not local.is_file()
+                or global_file.read_bytes() != local.read_bytes()):
+            validation.error(f"global orchestration differs from bundled copy: {relative}")
+
+
 COMPONENTS = ("full", "skills", "codex", "antigravity")
 
 
-def deployment_inventory(root: Path, manifest: dict, skills: set[str], components: str = "full") -> set[Path]:
+def deployment_inventory(root: Path, manifest: dict, skills: set[str], components: str = "full", *, profile: str) -> set[Path]:
     resources = set(manifest["shared_resources"])
     resources.update(manifest["verification_results"][key] for key in ("schema", "adapter"))
-    files = specialist_files(manifest, skills)
+    files = set()
+    if components != "skills" and manifest["profiles"][profile].get("specialists", False):
+        files.update(specialist_files(manifest, skills))
+        files.update({Path("MODELS.md"), Path(".codex/config.toml")})
     for name in skills:
         files.update(skill_files(root, manifest, name))
         resources.update(manifest["skills"][name].get("deployment_files", []))
@@ -928,7 +965,7 @@ def validate_deployment_artifacts(
         if components not in COMPONENTS:
             validation.error("unknown deployment components")
             return None
-        expected = deployment_inventory(root, manifest, declared, components)
+        expected = deployment_inventory(root, manifest, declared, components, profile=profile)
         actual = {p.relative_to(path) for p in path.rglob("*") if p.is_file()} - {record_path}
         for relative in sorted(expected - actual):
             validation.error(f"missing deployed file: {relative}")
@@ -1018,6 +1055,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--root", type=Path, help="skill repository root; defaults from this script")
     parser.add_argument("--project-root", type=Path, help="active INET checkout for capability checks")
     parser.add_argument("--check-tools", action="store_true", help="check required command availability")
+    parser.add_argument("--global-orchestration", type=Path, help="compare the bundled skill with an independent installation")
     parser.add_argument(
         "--strict-capabilities",
         action="store_true",
@@ -1063,6 +1101,8 @@ def main(argv: list[str] | None = None) -> int:
     validate_references(root, manifest, validation)
     validate_dependencies_and_profiles(manifest, validation)
     validate_fixtures(root, manifest, validation)
+    if args.global_orchestration:
+        check_global_orchestration(root, args.global_orchestration, validation)
     deployment = args.deployment_root.resolve() if args.deployment_root else None
     selected = validate_deployment_artifacts(deployment, validation, manifest, root=root)
     validate_capabilities(

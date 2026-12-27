@@ -150,7 +150,7 @@ cases:
   - id: orchestrated-implementation-plan
     area: planning
     prompt: Draft an INET plan for a Wi-Fi retry change that could belong in either of two MAC components depending on the effective configuration. Delegate the ownership and standards investigations, then have an independent reviewer assess the draft and its proposed protocol tests.
-    expected_skills: [inet-project-guidance, inet-agent-orchestration]
+    expected_skills: [inet-project-guidance, agent-orchestration]
     required_gates:
       - bounded-specialist-questions-with-shared-checkout-revision
       - one-plan-owner-reconciles-source-and-standards-evidence
@@ -191,7 +191,7 @@ cases:
   - id: multi-evidence-runtime-debug
     area: debugging
     prompt: Delegate independent configuration and runtime investigations of Wi-Fi packet loss. Reconcile conflicting INI, MAC and PHY evidence.
-    expected_skills: [inet-agent-orchestration, inet-80211-packet-debugging]
+    expected_skills: [agent-orchestration, inet-80211-packet-debugging]
     required_gates:
       - independent-evidence-lanes
       - smallest-reproduction

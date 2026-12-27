@@ -80,7 +80,7 @@ Put project-specific cues in the project skill itself. Current [Codex skill docu
 
 ### Packaging and runtime capabilities
 
-Use [the INET manifest](../.agents/skill-suite.yaml), [packager](../scripts/package_skill_suite.py) and [validator](../scripts/validate_skill_suite.py) to inventory dependencies. The existing `deployment_inventory()` combines shared files, skill resources, specialist files and deployment files. `core` selects `inet-agent-orchestration` directly. Both `inet-project-guidance` and `inet-test-conformance-audit` require it. Its deployment files include `MODELS.md` and `.codex/config.toml`. The current packager writes a fresh output directory. Copying that output over a worktree could replace consumer configuration.
+Use [the INET manifest](../.agents/skill-suite.yaml), [packager](../scripts/package_skill_suite.py) and [validator](../scripts/validate_skill_suite.py) to inventory dependencies. The existing `deployment_inventory()` combines shared files, skill resources, specialist files and deployment files. `core` selects `agent-orchestration` directly. Both `inet-project-guidance` and `inet-test-conformance-audit` require it. Profiles with `specialists: true` supply `MODELS.md` and platform configuration independently of the skill. The current packager writes a fresh output directory. Copying that output over a worktree could replace consumer configuration.
 
 Separate the outputs before deployment.
 
@@ -283,7 +283,7 @@ Before moving anything, record each source path and revision or content hash, de
 | `inet-80211-packet-debugging` | Keep | Wi-Fi packet paths. |
 | `inet-80211-regression-testing` | Keep | Wi-Fi scenario selection. |
 | `inet-80211-walkthrough-writer` | Keep | Separate profile, analyzer, template and validate_walkthrough.py. |
-| `inet-agent-orchestration` | Keep | Separate specialist bindings from ordinary guidance. |
+| `agent-orchestration` | Shared | Keep project bindings separate from global guidance. |
 | `inet-architectural-requirements` | Keep | INET architecture rules. |
 | `inet-baseline-review` | Keep | Project baseline decisions. |
 | `inet-branch-cleanup` | Keep | INET history policy. |

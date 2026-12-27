@@ -140,11 +140,11 @@ cases:
   - id: orchestration-positive
     kind: positive
     prompt: Coordinate independent standards, configuration, runtime, and review lanes for this Wi-Fi failure.
-    expected_skills: [inet-agent-orchestration]
+    expected_skills: [agent-orchestration]
   - id: orchestration-negative
     kind: negative
     prompt: Implement one understood production fix in a single-agent session.
-    forbidden_skills: [inet-agent-orchestration]
+    forbidden_skills: [agent-orchestration]
 
   - id: architecture-positive
     kind: positive

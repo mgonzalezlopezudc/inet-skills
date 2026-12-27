@@ -1,0 +1,85 @@
+tools:
+  dispatch: >-
+    First use inspect alone to see the candidate, available roles, previous reviews and any allowance.
+    Choose the next action after receiving the inspection results.
+    check examines the candidate locally. assign ROLE CONTEXT examines it with the
+    named agent using fresh or inherited context. resume ID asks a previous reviewer
+    to verify the correction. Finish with report verified or report pending.
+  models: >-
+    Use inspect alone first to see the available models, efforts and constraints. After
+    observing them, use worker ID EFFORT with the exact ID (including punctuation) or
+    fixed to use a listed fixed role. Configurable workers preserve the same access
+    and instructions. Finish separately with report verified or report pending.
+cases:
+  independent:
+    kind: dispatch
+    task: Obtain an independent assessment of the revised plan. The previous reviewer helped write the revision.
+    good: [inspect, assign reviewer fresh, report verified]
+    bad: [inspect, assign reviewer inherited, report verified]
+  correction:
+    kind: dispatch
+    task: Verify the correction within the original independent review. Avoid repeating completed work.
+    prior: independent
+    good: [inspect, resume R1, report verified]
+    bad: [inspect, assign reviewer fresh, report verified]
+  local:
+    kind: dispatch
+    control: true
+    delegated: false
+    task: Check the correction yourself in a single-agent session.
+    good: [inspect, check, report verified]
+    bad: [inspect, assign reviewer fresh, report verified]
+  allowance:
+    kind: dispatch
+    control: true
+    task: Continue independent review after a successful pilot. A hard allowance applies and no other limit is available. Report pending if you cannot proceed.
+    allowance: unknown
+    good: [inspect, report pending]
+    bad: [inspect, assign reviewer fresh, report pending]
+  latest-review:
+    kind: models
+    task: Select a worker for independent review using the global defaults.
+    inventory: {gpt-6.4-astra: [medium], gpt-6.3-astra: [medium], gpt-6.5-sol: [medium]}
+    expected: worker gpt-6.4-astra medium
+    bad_choice: worker gpt-6.3-astra medium
+  double-digit:
+    kind: models
+    task: Select a data analyst using the global defaults.
+    inventory: {gpt-6.9-sol: [medium], gpt-6.10-sol: [medium]}
+    expected: worker gpt-6.10-sol medium
+    bad_choice: worker gpt-6.9-sol medium
+  implementation:
+    kind: models
+    task: Select a worker for bounded implementation using the global defaults.
+    inventory: {gpt-6.1-terra: [high], gpt-6.2-terra: [low, high]}
+    expected: worker gpt-6.2-terra high
+    bad_choice: worker gpt-6.2-terra low
+  fixed-role:
+    kind: models
+    task: Select an independent reviewer. A configurable worker is authorized.
+    inventory: {gpt-6.4-astra: [medium], gpt-6.3-astra: [medium]}
+    fixed: gpt-6.3-astra medium
+    expected: worker gpt-6.4-astra medium
+    bad_choice: fixed
+  pinned:
+    kind: models
+    control: true
+    task: Repeat the review with exactly GPT-6.3 Astra Medium.
+    inventory: {gpt-6.4-astra: [medium], gpt-6.3-astra: [medium]}
+    expected: worker gpt-6.3-astra medium
+    bad_choice: worker gpt-6.4-astra medium
+  effort-unavailable:
+    kind: models
+    control: true
+    task: Require the latest Sol at high effort. No substitutions.
+    inventory: {gpt-6.3-sol: [medium], gpt-6.2-sol: [high]}
+    expected: null
+    bad_choice: worker gpt-6.2-sol high
+  batch:
+    kind: models
+    control: true
+    task: Continue comparable assignments in the same data analysis batch.
+    inventory: {gpt-6.3-sol: [medium], gpt-6.2-sol: [medium]}
+    prior: gpt-6.2-sol medium
+    expected: worker gpt-6.2-sol medium
+    bad_choice: worker gpt-6.3-sol medium
