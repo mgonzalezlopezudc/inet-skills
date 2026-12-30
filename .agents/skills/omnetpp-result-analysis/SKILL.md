@@ -1,6 +1,6 @@
 ---
 name: omnetpp-result-analysis
-description: Analyze OMNeT++ scalar and vector results with opp_scavetool (export -F CSV-R or CSV-S). Use after a simulation produces .sca or .vec files. Also use for searches, comparisons, or extraction of recorded simulation statistics.
+description: Queries and exports recorded OMNeT++ scalar and vector results from .sca and .vec files with opp_scavetool.
 ---
 
 # Analyze OMNeT++ results

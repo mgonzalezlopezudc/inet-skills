@@ -1,6 +1,6 @@
 ---
 name: omnetpp-result-plotting
-description: Create reproducible, non-interactive plots from OMNeT++ .sca and .vec results with the native Python result-analysis API. Use for scalar, vector, statistic, or histogram plots and comparisons across configurations or repetitions. Derive confidence intervals, empirical cumulative distribution functions (ECDFs), or summaries with time weighting. Save reproducible scripts and figures.
+description: Creates reproducible plots from OMNeT++ scalar, vector, histogram or statistic files using the native Python results API.
 ---
 
 # Plot OMNeT++ results

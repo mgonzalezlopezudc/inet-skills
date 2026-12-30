@@ -733,12 +733,14 @@ skills:
       optional: []
 
   omnetpp-eventlog-analysis:
+    resources:
+      - scripts/check_window.py
     metadata:
       display_name: OMNeT++ Event Log Analysis
       short_description: Trace OMNeT++ message and event causality
       default_prompt: Use $omnetpp-eventlog-analysis to reconstruct the scheduling and message-delivery causality behind this simulation behavior.
     dependencies: []
-    required_tools: [rg]
+    required_tools: [rg, python3]
     checkout_requirements:
       required: []
       optional: []
