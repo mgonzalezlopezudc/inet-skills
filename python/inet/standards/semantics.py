@@ -450,6 +450,11 @@ def _unsafe_reference_reason(
     text = analysis.text
     before = text[max(0, start - 80) : start]
     after = text[end : min(len(text), end + 80)]
+    if analysis.document.document_id == "ieee8021dg-2025":
+        # Table 1-1 qualifies external targets, including [Q] Annex F and Annex L of [Q].
+        shorthand = r"\[(?:AC|AE|BA|CB|CBdb|DC|Q|B\d+|802(?:\.3)?)\]"
+        if re.search(shorthand + r"\s*$", before) or re.match(r"^\s+of\s+" + shorthand, after):
+            return "reference is qualified by an external standards document"
     qualifier = EXTERNAL_BEFORE_RE.search(before) or EXTERNAL_AFTER_RE.match(after)
     if qualifier:
         designation = re.sub(r"\s+", " ", qualifier.group("document"))

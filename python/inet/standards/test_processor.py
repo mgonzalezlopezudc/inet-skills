@@ -63,6 +63,111 @@ class StandardsProcessorTest(unittest.TestCase):
         self.assertEqual(model.DocumentKind.BASE_STANDARD, profile.kind)
         self.assertEqual((), profile.amends)
 
+    def test_8021dg_annex_navigation_distinguishes_external_references(self):
+        pages = [
+            (1, "Contents\nAnnex F (informative) Example ............... 3\n"),
+            (2, "1. Overview\nSee Annex F, [Q] Annex F and Annex F of [Q].\n"),
+            (3, "Annex F (informative) Example\n(informative)\n\nExample11\n\nF.1 Details\n"),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "8021DG-2025.pdf").touch()
+            output = root / "processed"
+            with (
+                mock.patch.object(processor, "pdfinfo", return_value={"Pages": "3"}),
+                mock.patch.object(processor, "tool_version", return_value="test"),
+                mock.patch.object(processor, "extract_pdf_pages", return_value=pages),
+            ):
+                processor.build(output_dir=output, standards_dir=root)
+            annex_id = "ieee8021dg-2025:clause:F"
+            annex = processor.get(output, node_id=annex_id)
+            self.assertEqual((3, "Example"), (annex["page_start"], annex["title"]))
+            child = processor.get(output, node_id=annex_id + ".1")
+            self.assertEqual(annex_id, child["parent_id"])
+            refs = processor.refs(output, node_id="ieee8021dg-2025:clause:1")
+            self.assertEqual(
+                [annex_id, None, None],
+                [ref["target_node_id"] for ref in refs["references"]],
+            )
+
+    def test_automotive_amendments_and_corrigenda_have_separate_identities(self):
+        for base, amendment, correction in (
+            ("ieee8021as-2020", "8021ASdn-2024.pdf", "8021AS-2020_Cor1-2021.pdf"),
+            ("ieee8021cb-2017", "8021CBdb-2021.pdf", "8021CB-2017-Cor1-2026.pdf"),
+        ):
+            for name, kind in ((amendment, model.DocumentKind.AMENDMENT),
+                               (correction, model.DocumentKind.CORRIGENDUM)):
+                profile = processor.profile_for_pdf(name)
+                self.assertEqual((kind, (base,)), (profile.kind, profile.amends))
+                self.assertNotEqual(base, profile.document_id)
+
+    def test_automotive_clause_anchors(self):
+        cases = [
+            ("8021CBdb-2021.pdf", "  12.3.1a Example\n", None, "12.3.1a"),
+            ("ts_103324v020101p.pdf", " Annex F (normative):\n Example\n", None, "F"),
+            ("AUTOSAR_FO_PRS_E2EProtocol-R24-11.pdf",
+             "          AUTOSAR FO R24-11\nA   Example\nA.1  Detail\n",
+             [(1, "A Example"), (1, "A.1 Detail")], "A"),
+        ]
+        for name, text, outline, label in cases:
+            with self.subTest(name=name):
+                profile = processor.profile_for_pdf(name)
+                document = model.StandardDocument(
+                    profile.document_id, profile.title, profile.revision, profile.kind,
+                    name, "a" * 64, 1, amends=profile.amends,
+                )
+                analysis = processor.analyze_structure(document, [(1, text)], outline=outline)
+                first = analysis.nodes[0]
+                self.assertEqual((label, "Example"), (first.label, first.title))
+                if outline:
+                    self.assertEqual(first.node_id, analysis.nodes[1].parent_id)
+
+    def test_bridge_layout_preserves_lowercase_fields_and_one_printed_caption(self):
+        profile = processor.profile_for_pdf("8021Q-2022.pdf")
+        document = model.StandardDocument(
+            profile.document_id, profile.title, profile.revision, profile.kind, "bridge.pdf", "a" * 64, 1,
+        )
+        text = (
+            "1. Example\n\n          1.1 variableName\n\n"
+            "          1.2 and 1.3 are referenced on the next line.\n"
+            "          1.3 in this paragraph continues a reference.\n"
+            "                    Figure 1-1—Partial\nDiagram\n"
+            "                    Figure 1-1—Complete caption\n"
+        )
+        analysis = processor.analyze_structure(document, [(1, text)])
+        nodes = {node.label: node for node in analysis.nodes}
+        self.assertEqual("variableName", nodes["1.1"].title)
+        self.assertNotIn("1.2", nodes)
+        self.assertNotIn("1.3", nodes)
+        self.assertEqual("Complete caption", nodes["1-1"].title)
+        self.assertEqual(2, len(nodes["1-1"].source_spans))
+
+    def test_mib_page_recovers_cid_text_only_when_the_header_is_encoded(self):
+        plain = "IEEE Std 802.1Q-2022\n17.7 MIB modules"
+        encoded = "".join(chr(ord(c) - 29) if c != "\n" else c for c in plain)
+        self.assertEqual(plain, processor._bridge_mib_page(encoded))
+        self.assertEqual(plain, processor._bridge_mib_page(plain))
+
+    def test_asn_module_preserves_assignment_comments_and_rejects_changed_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "SREM-PDU-Descriptions-v2.3.1.asn"
+            path.write_text(
+                "SREM-PDU-Descriptions { 1 }\nDEFINITIONS AUTOMATIC TAGS ::= BEGIN\n"
+                "One ::= INTEGER\n/**\n * Second\n   wrapped line\n */\nTwo\t::= BOOLEAN\nEND\n"
+            )
+            module, version, _, _ = processor.ASN_MODULES[path.name]
+            record = (module, version, 3, corpus.sha256_file(path))
+            output = root / "index"
+            with mock.patch.dict(processor.ASN_MODULES, {path.name: record}):
+                processor.build(output_dir=output, standards_dir=root)
+                self.assertNotIn("Second", processor.define(output, term="One")["text"])
+                self.assertIn("wrapped line", processor.define(output, term="Two")["text"])
+                self.assertEqual("fresh", processor.status(output, root)["documents"][0]["state"])
+                path.write_text("changed")
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
+                    processor.build(output_dir=output, standards_dir=root)
+
     def test_page_spec_is_sorted_unique_and_rejects_empty_components(self):
         self.assertEqual((1, 2, 4), processor.parse_page_spec("4,1-2,2"))
         with self.assertRaisesRegex(ValueError, "empty component"):

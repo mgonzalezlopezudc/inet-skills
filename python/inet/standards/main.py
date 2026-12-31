@@ -22,7 +22,7 @@ def add_common_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--standards-dir",
         default=str(processor.DEFAULT_STANDARDS_DIR),
-        help="directory containing source PDFs",
+        help="directory containing standards sources",
     )
     parser.add_argument(
         "--output",
@@ -33,7 +33,7 @@ def add_common_options(parser: argparse.ArgumentParser) -> None:
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Build and navigate a canonical IEEE, ETSI, FlexRay, ITU, RFC, ISO and NATO standards corpus."
+        description="Build and navigate a canonical IEEE, ETSI, AUTOSAR, FlexRay, ITU, RFC, ISO and NATO standards corpus."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -42,7 +42,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
     add_common_options(build_parser)
     build_parser.add_argument(
-        "--pdf", "--source", action="append", default=None, help="reviewed PDF or RFC text to process; repeatable"
+        "--pdf", "--source", action="append", default=None, help="reviewed PDF, ASN.1 module or RFC text to process; repeatable"
     )
     build_parser.add_argument(
         "--pages", help="partial single-document PDF pages, e.g. 1-5,10"

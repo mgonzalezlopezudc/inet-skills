@@ -63,7 +63,7 @@ ETSI_CLAUSE_RE = re.compile(
     r"[ \t]{2,}(?P<title>[A-Z]\S*(?:[ \t]{1,2}\S+)*)\s*$"
 )
 ETSI_ANNEX_RE = re.compile(
-    r"^Annex +(?P<label>[A-Z]) +\((?:normative|informative)\):[ \t]*(?P<title>.*)$"
+    r"^ *Annex +(?P<label>[A-Z]) +\((?:normative|informative)\):[ \t]*(?P<title>.*)$"
 )
 ETSI_BIBLIOGRAPHY_RE = re.compile(
     r"^ +\[(?P<label>(?:i\.)?\d+)\][ \t]{2,}(?P<title>\S.*)$"
@@ -86,7 +86,7 @@ FLEXRAY_BIBLIOGRAPHY_RE = re.compile(
     r"^\s*\[(?P<label>[A-Za-z0-9-]+)\]\s+(?P<title>\S.*)$"
 )
 ISO_CLAUSE_RE = re.compile(r"^\s*(\d+(?:\.\d+)*|[A-Z](?:\.\d+)+)[ \t]+(\S.*)$")
-ISO_ANNEX_CONTENTS_RE = re.compile(r"^\s*Annex ([A-Z]) \((?:normative|informative)\)\s+(\S.*)$")
+INLINE_ANNEX_RE = re.compile(r"^\s*Annex ([A-Z]) +\((?:normative|informative)\)\s+(\S.*)$")
 ISO_CAPTION_RE = re.compile(r"^\s*(Table|Figure) ((?:[A-Z]\.)?\d+)\s+—\s+(\S.*)$")
 ISO_FORMULA_RE = re.compile(r"(?<=\S)[ \t]{12,}\(((?:[A-Z]\.)?\d+)\)$")
 ISO_TERM_NUMBER_RE = re.compile(r"^\s*(3\.\d+)\s*$")
@@ -164,6 +164,7 @@ class DetectedHeading:
     separate_paragraph: bool = False
     annex_marker: bool = False
     caption_end: int | None = None
+    body_heading: bool = False
 
 
 @dataclass(frozen=True)
@@ -322,6 +323,21 @@ def _candidate_from_line(
         return _etsi_candidate_from_line(document, lines, index)
     if document.document_id.startswith("itu-r-"):
         return _itu_candidate_from_line(document, lines, index)
+    ieee_bridge = re.match(r"ieee8021[a-z]", document.document_id)
+    if ieee_bridge and (annex := INLINE_ANNEX_RE.match(line.text)):
+        # The inline title precedes a repeated title that can carry a footnote.
+        return _layout_heading(
+            document, line, NodeKind.CLAUSE, annex[1], _clean_title(annex[2]),
+            annex=True, index_evidence=line.index_evidence or line.page.region == PageRegion.INDEX,
+        )
+    if document.document_id == "ieee8021cbdb-2021":
+        # Inserted YANG clauses keep their letter suffix in the amendment.
+        inserted = re.match(r"^\s*(12(?:\.\d+)+a) (\S.*)$", line.text)
+        if inserted:
+            return _layout_heading(
+                document, line, NodeKind.CLAUSE, inserted[1], _clean_title(inserted[2]),
+                index_evidence=line.index_evidence or line.page.region == PageRegion.INDEX,
+            )
     match = TABLE_FIGURE_RE.match(line.text)
     kind: NodeKind
     label: str
@@ -376,6 +392,17 @@ def _candidate_from_line(
     )
     raw_heading = line.text.strip()
     leading = len(line.text) - len(line.text.lstrip())
+    # The 802.1 body column includes lowercase fields (gPTP, tsnStreamId)
+    # and state variables. Wrapped references lack the preceding blank line.
+    numbered_field = "." in label and not label.startswith("0.") and (
+        separator == " " or title.startswith("resetStateTree(")
+    )
+    body_heading = bool(
+        ieee_bridge and kind == NodeKind.CLAUSE and leading == 10
+        and preceding and not preceding.text.strip()
+        and not REFERENCE_CONTINUATION_RE.match(title)
+        and (numbered_field or title == "Reserved for future use")
+    )
     trailing = len(line.text.rstrip())
     start_offset = line.start_offset + leading
     end_offset = line.start_offset + trailing
@@ -413,6 +440,7 @@ def _candidate_from_line(
         explicit_continuation=bool(CONTINUED_RE.search(title)),
         index_evidence=index_evidence,
         separate_paragraph=separate_paragraph,
+        body_heading=body_heading,
         annex_marker=bool(re.fullmatch(
             r"\((?:normative|informative)\)", next_nonempty, re.IGNORECASE
         )),
@@ -584,7 +612,7 @@ def _iso_headings(
             page_number = INDEX_LEADER_RE.search(line)
             heading = line[:page_number.start()] if page_number else line
             heading = heading.rstrip()
-            match = ISO_CLAUSE_RE.fullmatch(heading) or ISO_ANNEX_CONTENTS_RE.fullmatch(heading)
+            match = ISO_CLAUSE_RE.fullmatch(heading) or INLINE_ANNEX_RE.fullmatch(heading)
             if match:
                 label, title = match.groups()
                 title_lines = [title]
@@ -826,6 +854,19 @@ def detect_heading_candidates(
 
 def _local_rejection(detected: DetectedHeading) -> str | None:
     candidate = detected.candidate
+    if detected.body_heading:
+        return None
+    if candidate.kind == NodeKind.CLAUSE and re.match(r"ieee8021[a-z]", candidate.span.document_id):
+        if candidate.label.startswith("0.") or candidate.label == "X.509":
+            return "numeric expression or external document designation"
+        if (candidate.span.document_id == "ieee8021q-2022" and candidate.span.pdf_page_start == 887
+                and candidate.label in {"6", "7"}):
+            return "numbered steps in the MIB description"
+    if candidate.kind == NodeKind.FIGURE and candidate.span.document_id == "ieee8021q-2022":
+        if candidate.raw_heading.startswith("Figure 23-4—both attached Bridges"):
+            return "a sentence continues an inline reference"
+        if candidate.label == "25-1" and candidate.span.pdf_page_start == 1340:
+            return "diagram label superseded by the printed Figure 25-13 caption"
     if candidate.kind == NodeKind.CLAUSE and MEASUREMENT_TITLE_RE.match(candidate.title):
         return "numeric label is followed by a measurement unit"
     if candidate.kind == NodeKind.CLAUSE and CALCULATION_TITLE_RE.match(candidate.title):
@@ -983,6 +1024,28 @@ def select_janus_pages(document: StandardDocument, full_pages: list[tuple[int, s
     return StructureAnalysis(document, text, detected, occurrences, nodes, diagnostics)
 
 
+def _asn_headings(document, lines):
+    """Keep adjacent documentation with its assignment in the pinned ETSI modules."""
+    headings = []
+    comment = None
+    previous = ""
+    for line in lines:
+        text = line.text.strip()
+        if not text:
+            continue
+        if text.startswith(document.title + " {"):
+            headings.append(_layout_heading(document, line, NodeKind.CLAUSE, document.title, document.title))
+        if text.startswith("/**"):
+            comment = line
+        if "::=" in text and not text.startswith("DEFINITIONS "):
+            name = text.split("::=", 1)[0].split()[0]
+            start = comment if comment and previous.endswith("*/") else line
+            headings.append(_layout_heading(document, start, NodeKind.DEFINITION, name, name))
+            comment = None
+        previous = text
+    return tuple(headings)
+
+
 def _outline_headings(document, lines, outline):
     """Anchor reviewed publisher bookmarks to actual lines in the layout text."""
     by_page = defaultdict(list)
@@ -994,6 +1057,13 @@ def _outline_headings(document, lines, outline):
         r"(Annex \d+|A\d+-\d+(?:\.\d+)*|\d+(?:\.\d+)*|Appendix [A-Z]|"
         r"[A-Z]\.\d+(?:\.\d+)*|APPENDIX 18|Scope|Acknowledgments|Authors' Addresses)(?:\.|[A-Z]|\s|$)"
     )
+    autosar = document.document_id.startswith("autosar-")
+    if autosar:
+        pattern = re.compile(r"(\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)\s")
+    nr = document.document_id.startswith("etsi-ts-138")
+    if nr:
+        # Release 16 inserts clauses such as 10.2A and 5.22.1.3.1a.
+        pattern = re.compile(r"(\d+(?:\.\d+)*[a-zA-Z]?)\s")
     for page, heading in outline:
         match = pattern.match(heading)
         if not match or page not in by_page:
@@ -1012,6 +1082,11 @@ def _outline_headings(document, lines, outline):
         # M.2092-2 sometimes joins a title to its number, and sometimes
         # prints a dotted contents entry on the same page as the heading.
         anchor = re.compile(r"^\s*" + re.escape(printed) + r"(?:\.(?!\d)|[A-Z]|\s|$)")
+        if nr:
+            anchor = re.compile(r"^" + re.escape(printed) + r"\s")
+        if autosar:
+            # Flush-left headings distinguish Annex A from the AUTOSAR running header.
+            anchor = re.compile(r"^" + re.escape(printed) + r"\s+\S")
         matches = [line for line in by_page[page] if "..." not in line.text and anchor.match(line.text)]
         # Numbered lists and footnotes can repeat the section number.
         # Only the full bookmark title may disambiguate those anchors.
@@ -1022,7 +1097,7 @@ def _outline_headings(document, lines, outline):
         title = heading[len(printed):].lstrip(". –") or printed
         found.append(_layout_heading(
             document, matches[0], NodeKind.CLAUSE, label, title,
-            annex=printed.startswith(("Annex ", "Appendix ", "APPENDIX ")),
+            annex=printed.startswith(("Annex ", "Appendix ", "APPENDIX ")) or (autosar and printed.isalpha()),
         ))
     if document.document_id.startswith("itu-r-"):
         recommends, = (line for line in lines if line.text.strip() == "recommends")
@@ -1060,7 +1135,9 @@ def analyze_structure(
     if split_object_prose:
         for page in page_records:
             page_runs[page.number] = page_runs.get(page.number - 1, page.number)
-    if outline is not None:
+    if document.document_id.startswith("asn1-"):
+        detected = _asn_headings(document, lines)
+    elif outline is not None:
         detected = _outline_headings(document, lines, outline)
     elif is_flexray or is_iso:
         if contents_pages is None:
@@ -1118,6 +1195,25 @@ def analyze_structure(
 
         non_continued = [index for index in viable if not detected[index].explicit_continuation]
         continued = [index for index in viable if detected[index].explicit_continuation]
+        if document.document_id in {"ieee8021q-2022", "ieee8021dc-2024"} and kind == NodeKind.FIGURE:
+            # A label embedded in the diagram precedes the printed caption
+            # on the same page. Only the latter reliably names the figure.
+            by_page = defaultdict(list)
+            for index in non_continued:
+                by_page[detected[index].candidate.span.pdf_page_start].append(index)
+            for same_page in by_page.values():
+                if len(same_page) == 2:
+                    first = same_page[0]
+                    non_continued.remove(first)
+                    continued.append(first)
+        if document.document_id == "ieee8021q-2022" and label in {"A.8", "A.9", "A.10"} and kind == NodeKind.CLAUSE:
+            # The PICS tables repeat their heading above the remaining rows.
+            if len(non_continued) == 2 and len({detected[i].candidate.title for i in non_continued}) == 1:
+                continued.append(non_continued.pop())
+        if document.document_id == "ieee8021cb-2017-cor1-2026" and kind == NodeKind.CLAUSE and label == "12.6":
+            # The replacement title is part of the correction instruction.
+            if len(non_continued) == 2:
+                continued.append(non_continued.pop())
         if len(non_continued) == 1:
             canonical = non_continued[0]
             classifications[canonical] = OccurrenceClassification.CANONICAL

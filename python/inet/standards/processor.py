@@ -69,6 +69,17 @@ APPENDIX_18_PAGES = tuple(range(332, 338))
 # Each reviewed PDF has a fixed digest, bookmark count and indexed heading
 # count. Front matter and out-of-scope appendices explain the difference.
 OUTLINE_SOURCES = {
+    "lin-2.2a": ("e5e1a4ad3615721c519582914518730e8c49a41b527e82db77e7c3f8b8a18b98", 273, 262),
+    "etsi-ts-138321-v16.13.0": ("2d94b83f34e31f22b36b7d6cd9493eb0e55e145b42fd61f7044df04ccd5f5b3f", 193, 187),
+    "etsi-ts-138214-v16.11.0": ("b4f25e446352c9b42fa3387cf52e305264f6fd73507ad667e9fb816dc67789fd", 152, 146),
+    "etsi-ts-138213-v16.11.0": ("e48bfd748188b8a7d09d1acbf214a52f442199e693957374b1577b311a680323", 106, 100),
+    "autosar-cantp-r24-11": ("7334d633b02c443aacbe0ca25e20c319e977104eeb4bf8e67ac0358cfea34a22", 117, 117),
+    "autosar-dcm-r24-11": ("cf5aeee78fda6e5a25f982f04cb146ce4a75586de7ba41913d46b0cea1cc2407", 614, 614),
+    "autosar-doip-r24-11": ("0ae798b593467ef8b943f64a12c6437031d577a2f24a6f629ba33be8db942c25", 129, 129),
+    "autosar-e2e-r24-11": ("ec7175a60c8d57f2e523f87df04910a2ff362481fa5a5f793755cc2302dbb461", 306, 306),
+    "autosar-someip-r22-11": ("5dff7b82b7de85ba06ea2154a9f66099c0bfb82b9c53541de6e7b6c38a939fdc", 56, 56),
+    "autosar-someip-sd-r22-11": ("9e3df1b68f6fb449bd165d9e950cb59a6bac3603a6ed81caf0d5123b11ed4617", 39, 39),
+    "autosar-someip-sd-r21-11": ("6733d5cd522a7fdf1ffdaa281c1dcc6d57a2036a159f1279dce16d6e8b060b15", 38, 38),
     "itu-r-m2092-2": ("3203b66127ef69a25ae9fbac995702fb947d67feaec30bb812381c36d448523b", 346, 344),
     "itu-r-m1371-5": ("51227da7b51e94d301ebfce8c2cd94f3b1e00763f803fa13c7e9ade86126550c", 273, 272),
     "itu-r-m1084-5": ("0b27ab61791f5099a6128db4fb6c12ba481892465dab7e53d2c54febf615b542", 15, 14),
@@ -90,9 +101,81 @@ RFC_TEXT = {
     "rfc3626": ("722a7b5838ac29fe71aa48fa91ae619ab1ef8c128a754a84a98d705cefe17580", 75, 112),
     "rfc8259": ("61a5378f4255c720beb2a4b4a63b29540147c140f36988bf086291989b4cd2d7", 16, 22),
 }
-CLAUSE_ONLY = OUTLINE_SOURCES.keys() | RFC_TEXT.keys()
+# Release-specific ASN.1 modules. Each reviewed assignment starts on one
+# line, including the module's DEFINITIONS marker. Keep both CDD releases.
+ASN_MODULES = {
+    "CPM-OriginatingStationContainers-v2.1.1.asn": (
+        "CPM-OriginatingStationContainers", "2.1.1", 4,
+        "333146879622e54a75969ee5d18c0b839ca5426f9f42c05744fc996ba921e10d",
+    ),
+    "CPM-PDU-Descriptions-v2.1.1.asn": (
+        "CPM-PDU-Descriptions", "2.1.1", 16,
+        "90c6b015bdc99917dd36bc8e7d1ede9355374f5d3a1c12e14bb4d560340fdfa2",
+    ),
+    "CPM-PerceivedObjectContainer-v2.1.1.asn": (
+        "CPM-PerceivedObjectContainer", "2.1.1", 3,
+        "71f3482ba2a43f874aaa5dce990baeb37c892f277529de83d1275f577ce2d533",
+    ),
+    "CPM-PerceptionRegionContainer-v2.1.1.asn": (
+        "CPM-PerceptionRegionContainer", "2.1.1", 4,
+        "e8fc77e0b10fe8cec191192f49d2049add8f3c1c3c4c63a364e6b64f77750910",
+    ),
+    "CPM-SensorInformationContainer-v2.1.1.asn": (
+        "CPM-SensorInformationContainer", "2.1.1", 3,
+        "662653e5854b3d4057b98be70277d12fae2d14e8ea61808a9325b947201da462",
+    ),
+    "DSRC-addgrp-C-v2.3.1.asn": (
+        "ETSI-ITS-DSRC-AddGrpC", "2.3.1", 26,
+        "a5a97244c826797fc7dab4cf506a04fd1ec6a6369c31a9315b4d6ee5a4146da5",
+    ),
+    "DSRC-region-v2.3.1.asn": (
+        "ETSI-ITS-DSRC-REGION", "2.3.1", 28,
+        "55b2592f630a0104a2d03db7faebd387c50a4345471969585faafa621b67c55a",
+    ),
+    "DSRC.asn": (
+        "ETSI-ITS-DSRC", "2.3.1", 196,
+        "c6c1de963ec43302da11aa491d8936d924e70a11f0d4732e23bcefde2e33339d",
+    ),
+    "ETSI-ITS-CDD-v2.1.1.asn": (
+        "ETSI-ITS-CDD", "2.1.1", 305,
+        "13d6893406459a7b99bc322c3bae8e63f95114bad2ffc6e258b53ab35f02c5a0",
+    ),
+    "ETSI-ITS-CDD-v2.4.1.asn": (
+        "ETSI-ITS-CDD", "2.4.1", 366,
+        "4759290c600cd2cf273849654eb49bf278564db307e480455dc8b485d5a6803b",
+    ),
+    "SREM-PDU-Descriptions-v2.3.1.asn": (
+        "SREM-PDU-Descriptions", "2.3.1", 2,
+        "8381a329ed5259679bacc1919b8de16976d057828217d04a10a3b6946aa59596",
+    ),
+    "SSEM-PDU-Descriptions-v2.3.1.asn": (
+        "SSEM-PDU-Descriptions", "2.3.1", 2,
+        "9b71acfcd8d193892da1f9bc9e3e238269366d030ac11fcaf48cfd0b9b230658",
+    ),
+}
+ASN_PROFILES = {
+    name: DocumentProfile(
+        f"asn1-{module.lower()}-v{revision}", module, revision, DocumentKind.SUPPORTING_DOCUMENT,
+    )
+    for name, (module, revision, _, _) in ASN_MODULES.items()
+}
+ASN_IDS = {profile.document_id for profile in ASN_PROFILES.values()}
+STRUCTURE_ONLY = OUTLINE_SOURCES.keys() | RFC_TEXT.keys() | ASN_IDS
 
 DOCUMENT_PROFILES = {
+    **ASN_PROFILES,
+    "LIN_Specification_Package_2.2A.pdf": DocumentProfile(
+        "lin-2.2a", "LIN Specification Package Revision 2.2A", "2.2A", DocumentKind.BASE_STANDARD,
+    ),
+    "ts_138321v161300p.pdf": DocumentProfile(
+        "etsi-ts-138321-v16.13.0", "ETSI TS 138 321 V16.13.0", "16.13.0", DocumentKind.BASE_STANDARD,
+    ),
+    "ts_138214v161100p.pdf": DocumentProfile(
+        "etsi-ts-138214-v16.11.0", "ETSI TS 138 214 V16.11.0", "16.11.0", DocumentKind.BASE_STANDARD,
+    ),
+    "ts_138213v161100p.pdf": DocumentProfile(
+        "etsi-ts-138213-v16.11.0", "ETSI TS 138 213 V16.11.0", "16.11.0", DocumentKind.BASE_STANDARD,
+    ),
     "rfc791.txt": DocumentProfile(
         "rfc791", "RFC 791 Internet Protocol", "September 1981", DocumentKind.BASE_STANDARD,
     ),
@@ -147,6 +230,40 @@ DOCUMENT_PROFILES = {
         revision="Edition A Version 2",
         kind=DocumentKind.BASE_STANDARD,
     ),
+    "8021AS-2020.pdf": DocumentProfile(
+        "ieee8021as-2020", "IEEE Std 802.1AS-2020", "2020", DocumentKind.BASE_STANDARD,
+    ),
+    "8021AS-2020_Cor1-2021.pdf": DocumentProfile(
+        "ieee8021as-2020-cor1-2021", "IEEE Std 802.1AS-2020/Cor 1-2021",
+        "2021", DocumentKind.CORRIGENDUM, amends=("ieee8021as-2020",),
+    ),
+    "8021ASdn-2024.pdf": DocumentProfile(
+        "ieee8021asdn-2024", "IEEE Std 802.1ASdn-2024",
+        "2024", DocumentKind.AMENDMENT, amends=("ieee8021as-2020",),
+    ),
+    "8021CB-2017.pdf": DocumentProfile(
+        "ieee8021cb-2017", "IEEE Std 802.1CB-2017", "2017", DocumentKind.BASE_STANDARD,
+    ),
+    "8021CB-2017-Cor1-2026.pdf": DocumentProfile(
+        "ieee8021cb-2017-cor1-2026", "IEEE Std 802.1CB-2017/Cor 1-2026",
+        "2026", DocumentKind.CORRIGENDUM, amends=("ieee8021cb-2017",),
+    ),
+    "8021CBdb-2021.pdf": DocumentProfile(
+        "ieee8021cbdb-2021", "IEEE Std 802.1CBdb-2021",
+        "2021", DocumentKind.AMENDMENT, amends=("ieee8021cb-2017",),
+    ),
+    "8021DC-2024.pdf": DocumentProfile(
+        "ieee8021dc-2024", "IEEE Std 802.1DC-2024", "2024", DocumentKind.BASE_STANDARD,
+    ),
+    "8021Q-2022.pdf": DocumentProfile(
+        "ieee8021q-2022", "IEEE Std 802.1Q-2022", "2022", DocumentKind.BASE_STANDARD,
+    ),
+    "8021DG-2025.pdf": DocumentProfile(
+        document_id="ieee8021dg-2025",
+        title="IEEE Std 802.1DG-2025",
+        revision="2025",
+        kind=DocumentKind.BASE_STANDARD,
+    ),
     "80211-2016.pdf": DocumentProfile(
         document_id="ieee80211-2016",
         title="IEEE Std 802.11-2016",
@@ -171,6 +288,45 @@ DOCUMENT_PROFILES = {
         revision="2024",
         kind=DocumentKind.AMENDMENT,
         amends=("ieee80211-2024",),
+    ),
+    "AUTOSAR_CP_SWS_CANTransportLayer-R24-11.pdf": DocumentProfile(
+        "autosar-cantp-r24-11", "AUTOSAR CP Specification of CAN Transport Layer", "R24-11", DocumentKind.BASE_STANDARD,
+    ),
+    "AUTOSAR_CP_SWS_DiagnosticCommunicationManager-R24-11.pdf": DocumentProfile(
+        "autosar-dcm-r24-11", "AUTOSAR CP Specification of Diagnostic Communication Manager",
+        "R24-11", DocumentKind.BASE_STANDARD,
+    ),
+    "AUTOSAR_CP_SWS_DiagnosticOverIP-R24-11.pdf": DocumentProfile(
+        "autosar-doip-r24-11", "AUTOSAR CP Specification of Diagnostic over IP", "R24-11", DocumentKind.BASE_STANDARD,
+    ),
+    "AUTOSAR_FO_PRS_E2EProtocol-R24-11.pdf": DocumentProfile(
+        "autosar-e2e-r24-11", "AUTOSAR FO E2E Protocol Specification", "R24-11", DocumentKind.BASE_STANDARD,
+    ),
+    "AUTOSAR_PRS_SOMEIPProtocol.pdf": DocumentProfile(
+        "autosar-someip-r22-11", "AUTOSAR FO SOME/IP Protocol Specification", "R22-11", DocumentKind.BASE_STANDARD,
+    ),
+    "AUTOSAR_PRS_SOMEIPServiceDiscoveryProtocol-R22-11.pdf": DocumentProfile(
+        "autosar-someip-sd-r22-11", "AUTOSAR FO SOME/IP Service Discovery Protocol Specification",
+        "R22-11", DocumentKind.BASE_STANDARD,
+    ),
+    "AUTOSAR_PRS_SOMEIPServiceDiscoveryProtocol.pdf": DocumentProfile(
+        "autosar-someip-sd-r21-11", "AUTOSAR FO SOME/IP Service Discovery Protocol Specification",
+        "R21-11", DocumentKind.BASE_STANDARD,
+    ),
+    "ts_10289402v020101p.pdf": DocumentProfile(
+        "etsi-ts-102894-2-v2.1.1", "ETSI TS 102 894-2 V2.1.1", "2.1.1", DocumentKind.BASE_STANDARD,
+    ),
+    "ts_10289402v020401p.pdf": DocumentProfile(
+        "etsi-ts-102894-2-v2.4.1", "ETSI TS 102 894-2 V2.4.1", "2.4.1", DocumentKind.BASE_STANDARD,
+    ),
+    "ts_103248v020501p.pdf": DocumentProfile(
+        "etsi-ts-103248-v2.5.1", "ETSI TS 103 248 V2.5.1", "2.5.1", DocumentKind.BASE_STANDARD,
+    ),
+    "ts_103301v020301p.pdf": DocumentProfile(
+        "etsi-ts-103301-v2.3.1", "ETSI TS 103 301 V2.3.1", "2.3.1", DocumentKind.BASE_STANDARD,
+    ),
+    "ts_103324v020101p.pdf": DocumentProfile(
+        "etsi-ts-103324-v2.1.1", "ETSI TS 103 324 V2.1.1", "2.1.1", DocumentKind.BASE_STANDARD,
     ),
     "en_303797v020101p.pdf": DocumentProfile(
         document_id="etsi-en-303797-v2.1.1",
@@ -251,7 +407,7 @@ def profile_for_pdf(path: Path) -> DocumentProfile:
     except KeyError as error:
         supported = ", ".join(DOCUMENT_PROFILES)
         raise ValueError(
-            f"no reviewed document profile for {Path(path).name}; supported PDFs: {supported}"
+            f"no reviewed document profile for {Path(path).name}; supported sources: {supported}"
         ) from error
 
 
@@ -490,6 +646,23 @@ def _janus_page(number: int, text: str) -> str:
     return text
 
 
+def _bridge_mib_page(text: str) -> str:
+    """Recover the 802.1Q MIB introduction when Poppler emits CID numbers."""
+    if not text.lstrip().startswith(",(((\x036WG"):
+        return text
+    # Page 725 lacks a Unicode map for its subset fonts. The printable
+    # ASCII glyphs start at CID 3. Poppler drops parentheses and equals
+    # signs as whitespace. These anchors were checked on the rendered page.
+    mapping = {cid: chr(cid + 29) for cid in range(3, 98) if cid not in (10, 32)}
+    mapping.update(str.maketrans("²³´\x8b", "—“”©"))
+    lines = [line.translate(mapping) for line in text.split("\n") if not is_license_footer_line(line)]
+    return ("\n".join(lines)
+            .replace("MIB modules31I 32", "MIB modules [31, 32]")
+            .replace("terms  e.g.,", "terms (e.g.,").replace("“MUST”  denote", "“MUST”) denote")
+            .replace("DEFINITIONS ::  BEGIN", "DEFINITIONS ::= BEGIN")
+            .replace("Copyright  C  IEEE  2022 .", "Copyright (C) IEEE (2022)."))
+
+
 def extract_pdf_pages(
     pdf_path: Path, pages: tuple[int, ...] | None, pdf_page_count: int
 ) -> list[tuple[int, str]]:
@@ -529,6 +702,8 @@ def extract_pdf_pages(
             )
         for page_index, number in enumerate(range(start, end + 1)):
             text = segment_pages[page_index]
+            if document_id == "ieee8021q-2022" and number == 725:
+                text = _bridge_mib_page(text)
             if document_id in OUTLINE_SOURCES:
                 if document_id.startswith("itu-"):
                     text = text.translate(ITU_SYMBOLS)
@@ -646,16 +821,22 @@ def publisher_outline(path: Path, document_id: str) -> tuple[tuple[int, str], ..
 
 def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.ExtractionRecord:
     document_ids = {document.document_id for document in documents}
+    if document_ids and document_ids <= ASN_IDS:
+        return corpus.ExtractionRecord("asn1-text", "1", (), (("sqlite", sqlite3.sqlite_version),))
     if document_ids and document_ids <= RFC_TEXT.keys():
         return corpus.ExtractionRecord("rfc-editor-text", "1", (), (("sqlite", sqlite3.sqlite_version),))
     has_itu = any(document_id.startswith("itu-r-") for document_id in document_ids)
     version = ITU_EXTRACTOR_VERSION if has_itu else EXTRACTOR_VERSION
+    if any(re.match(r"ieee8021[a-z]", key) and key != "ieee8021dg-2025" for key in document_ids):
+        version += "+802.1.1"
     if "anep-87-a-v2" in document_ids:
         version += "+anep-87.4"
     if ISO_11898_1_2024_ID in document_ids:
         version += "+iso-11898-1.7"
     if document_ids.intersection(RFC_TEXT):
         version += "+rfc-text.1"
+    if document_ids.intersection(ASN_IDS):
+        version += "+asn1.1"
     extra_tools = ()
     if document_ids.intersection(OUTLINE_SOURCES):
         version += "+outline.1"
@@ -678,8 +859,18 @@ def expected_document(
 ) -> StandardDocument:
     path = Path(pdf_path)
     if not path.is_file():
-        raise FileNotFoundError(f"missing standards PDF: {path}")
+        raise FileNotFoundError(f"missing standards source: {path}")
     profile = profile_for_pdf(path)
+    if path.name in ASN_MODULES:
+        digest = ASN_MODULES[path.name][3]
+        if requested_pages is not None:
+            raise ValueError(f"{path.name}: ASN.1 requires the complete module")
+        if corpus.sha256_file(path) != digest:
+            raise ValueError(f"{path.name}: SHA-256 does not match the reviewed ASN.1 module")
+        return StandardDocument(
+            document_id=profile.document_id, title=profile.title, revision=profile.revision,
+            kind=profile.kind, source_path=str(path.resolve()), source_sha256=digest, pdf_page_count=1,
+        )
     if profile.document_id in RFC_TEXT:
         digest, count, _ = RFC_TEXT[profile.document_id]
         if requested_pages is not None:
@@ -755,7 +946,7 @@ def expected_document(
 def _pdf_paths(standards_dir: Path, pdfs: list[str] | None) -> list[Path]:
     paths = [Path(pdf) for pdf in pdfs] if pdfs else discover_pdfs(standards_dir)
     if not paths:
-        raise RuntimeError(f"no reviewed standards PDFs found in {standards_dir}")
+        raise RuntimeError(f"no reviewed standards sources found in {standards_dir}")
     for path in paths:
         profile_for_pdf(path)
     document_ids = [profile_for_pdf(path).document_id for path in paths]
@@ -825,6 +1016,19 @@ def build(
     pages_by_document: dict[str, list[tuple[int, str]]] = {}
     with corpus.CorpusBuildTransaction(Path(output_dir)) as transaction:
         for path, document in zip(paths, documents):
+            if path.name in ASN_MODULES:
+                # CDD V2.4.1 includes four isolated Latin-1 acute accents in
+                # comments. Keep the original file and hash, normalize only the index.
+                data = path.read_bytes()
+                if path.name == "ETSI-ITS-CDD-v2.4.1.asn":
+                    data = data.replace(b"\xb4", "´".encode())
+                pages = [(1, normalize_text(data.decode("utf-8")).expandtabs())]
+                analysis = analyze_structure(document, pages)
+                if len(analysis.nodes) != ASN_MODULES[path.name][2]:
+                    raise ValueError(f"{path.name}: unexpected ASN.1 node count ({len(analysis.nodes)})")
+                analyses[document.document_id] = analysis
+                pages_by_document[document.document_id] = pages
+                continue
             if document.document_id in RFC_TEXT:
                 pages = rfc_text_pages(path)
                 outline = rfc_text_outline(document.document_id, pages)
@@ -863,13 +1067,12 @@ def build(
                 analysis = analyze_structure(document, pages, contents_pages=contents)
             analyses[document.document_id] = analysis
             pages_by_document[document.document_id] = pages
-        # Outline profiles provide clause anchors only. Other editions' reference
-        # and definition grammars would produce misleading links here.
+        # Skip prose cross-reference inference for outline and ASN.1 sources.
         enriched, references_by_document = analyze_semantics({
-            key: value for key, value in analyses.items() if key not in CLAUSE_ONLY
+            key: value for key, value in analyses.items() if key not in STRUCTURE_ONLY
         })
         analyses.update(enriched)
-        for key in analyses.keys() & CLAUSE_ONLY:
+        for key in analyses.keys() & STRUCTURE_ONLY:
             references_by_document[key] = ()
         for document in documents:
             _write_analysis(
@@ -1066,7 +1269,7 @@ def status(
             state = "stale"
         elif extractor_state == "stale":
             state = "stale"
-        elif document.document_id in CLAUSE_ONLY and saved.extracted_pdf_pages != document.extracted_pdf_pages:
+        elif document.document_id in STRUCTURE_ONLY and saved.extracted_pdf_pages != document.extracted_pdf_pages:
             state = "stale"
         elif saved.extracted_pdf_pages is not None:
             state = "partial"
