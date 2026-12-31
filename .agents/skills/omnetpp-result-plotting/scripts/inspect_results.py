@@ -3,13 +3,15 @@
 
 import argparse
 import os
-import tempfile
 from pathlib import Path
 
-os.environ.setdefault(
-    "MPLCONFIGDIR",
-    str(Path(tempfile.gettempdir()) / "omnetpp-result-plotting-matplotlib"),
-)
+# The skill may be linked from another repository. Cache in the caller's checkout.
+if "MPLCONFIGDIR" not in os.environ:
+    cwd = Path.cwd()
+    for root in (cwd, *cwd.parents):
+        if (root / ".git").exists():
+            os.environ["MPLCONFIGDIR"] = str(root / "out" / "matplotlib")
+            break
 
 import pandas as pd
 from omnetpp.scave import results

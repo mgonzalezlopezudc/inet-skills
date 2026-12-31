@@ -7,7 +7,7 @@ description: Creates reproducible plots from OMNeT++ scalar, vector, histogram o
 
 Use the study's observational unit, reduction and comparison rules. Record the run and configuration selection with each figure.
 
-In the matching OMNeT++ Python environment, set `skill_dir` to this skill's directory and `result_file` to a recorded scalar or vector file. The inventory lists vector metadata without materializing sample arrays.
+In the matching OMNeT++ Python environment, set `skill_dir` to this skill's directory and `result_file` to a recorded scalar or vector file. Run from inside the project checkout so both helpers default to its `out/matplotlib/` cache. An explicit `MPLCONFIGDIR` takes precedence. The inventory lists vector metadata without materializing sample arrays.
 
 ```sh
 python3 "$skill_dir/scripts/inspect_results.py" "$result_file"
