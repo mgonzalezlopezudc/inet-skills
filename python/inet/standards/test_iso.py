@@ -22,8 +22,10 @@ class IsoStandardsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / PDF
             path.touch()
-            (path.parent / "bosch-can-spec-2.0.pdf").touch()
-            self.assertEqual(processor.discover_pdfs(path.parent), [path])
+            bosch = path.parent / "bosch-can-spec-2.0.pdf"
+            bosch.touch()
+            self.assertCountEqual(processor.discover_pdfs(path.parent), [path, bosch])
+            self.assertNotEqual(processor.profile_for_pdf(bosch).document_id, DOCUMENT)
             with mock.patch.object(processor, "pdfinfo", return_value={"Pages": "91"}), \
                  mock.patch.object(processor, "extract_pdf_pages") as extract:
                 extract.return_value = [(2, "ISO 11898-1\nSecond edition\n2015-12")]

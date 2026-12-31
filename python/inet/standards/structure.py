@@ -1033,7 +1033,7 @@ def _asn_headings(document, lines):
         text = line.text.strip()
         if not text:
             continue
-        if text.startswith(document.title + " {"):
+        if text.startswith(document.title) and text[len(document.title):].lstrip().startswith("{"):
             headings.append(_layout_heading(document, line, NodeKind.CLAUSE, document.title, document.title))
         if text.startswith("/**"):
             comment = line
@@ -1113,6 +1113,7 @@ def analyze_structure(
     *,
     contents_pages: Iterable[tuple[int, str]] | None = None,
     outline: Iterable[tuple[int, str]] | None = None,
+    labelled_lines: dict[tuple[int, int], tuple[str, str]] | None = None,
     tiny_node_characters: int = 20,
     oversized_node_characters: int = 200_000,
 ) -> StructureAnalysis:
@@ -1130,12 +1131,17 @@ def analyze_structure(
     is_itu = document.document_id.startswith("itu-r-")
     is_iso = document.document_id == "iso-11898-1-2024"
     is_janus = document.document_id == "anep-87-a-v2"
-    split_object_prose = is_itu or is_iso or is_janus or outline is not None
+    split_object_prose = is_itu or is_iso or is_janus or outline is not None or labelled_lines is not None
     page_runs: dict[int, int] = {}
     if split_object_prose:
         for page in page_records:
             page_runs[page.number] = page_runs.get(page.number - 1, page.number)
-    if document.document_id.startswith("asn1-"):
+    if labelled_lines is not None:
+        detected = tuple(
+            _layout_heading(document, line, NodeKind.CLAUSE, *labelled_lines[line.page.number, line.number])
+            for line in lines if (line.page.number, line.number) in labelled_lines
+        )
+    elif document.document_id.startswith("asn1-"):
         detected = _asn_headings(document, lines)
     elif outline is not None:
         detected = _outline_headings(document, lines, outline)
@@ -1339,6 +1345,9 @@ def analyze_structure(
             if boundary_index + 1 < len(body_boundary_indexes)
             else len(text)
         )
+        if document.document_id == "itu-radio-regulations-2024-volume-2" and requested_end < len(text):
+            # Each appendix starts on a new page beneath its own APxx folio.
+            requested_end = text.rindex("\f", candidate.span.start_offset, requested_end)
         for offset in janus_breaks:
             if candidate.span.start_offset < offset < requested_end:
                 requested_end = offset
@@ -1516,6 +1525,18 @@ def analyze_structure(
         )
         for index in canonical_order
     )
+    # Page nodes make front matter and unnumbered material searchable without
+    # treating the page number as a publisher's clause number.
+    if labelled_lines is not None:
+        nodes += tuple(
+            StandardNode(
+                document.document_id, NodeKind.PAGE, str(page.number), f"Page {page.number}",
+                (SourceSpan(document.document_id, page.number, page.number, page.start_offset,
+                            page.end_offset, _sha256(page.text)),),
+                document.source_sha256, 1.0,
+            )
+            for page in page_records if page.text.strip()
+        )
     return StructureAnalysis(
         document=document,
         text=text,

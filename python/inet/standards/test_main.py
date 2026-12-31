@@ -49,6 +49,7 @@ class StandardsMainTest(unittest.TestCase):
             {
                 "build",
                 "status",
+                "check-archive",
                 "check-clauses",
                 "lint",
                 "get",
@@ -70,7 +71,9 @@ class StandardsMainTest(unittest.TestCase):
         args = ["check-clauses", "--clause", "rfc791.txt", "ip", "rfc791", "3.2",
                 "--clause", "regulations.pdf", "rr", rr, "18"]
         nodes = ["rfc791:clause:3.2", f"{rr}:clause:18"]
+        volume = dict(appendix, state="fresh", extracted_pdf_pages=None)
         for change, expected in [({}, 0), ({"extractor_state": "stale"}, 1),
+                                 ({"documents": [volume], "manifest": {"documents": [volume]}}, 0),
                                  ({"corpus_state": "missing"}, 1),
                                  ({"source_errors": [{"error": "bad source"}]}, 1),
                                  ({"documents": [dict(appendix, state="stale")]}, 1),

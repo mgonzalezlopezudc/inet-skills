@@ -1011,7 +1011,9 @@ def _resolve_reference(
             candidate_target_ids=amended_targets,
             reason="target occurs in multiple documents declared by amends",
         )
-    if len(global_candidates) > 1:
+    # Other IEEE editions are search leads only. Adding another edition
+    # cannot make an absent local clause into two eligible targets.
+    if len(global_candidates) > 1 and not analysis.document.document_id.startswith("ieee"):
         return CrossReference(
             **common,
             status=ReferenceStatus.AMBIGUOUS,

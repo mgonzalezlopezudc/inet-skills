@@ -13,13 +13,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 try:
-    from . import corpus
+    from . import corpus, editions
     from . import index as structural_index
     from .model import DocumentKind, StandardDocument
     from .semantics import analyze_semantics
     from .structure import StructureAnalysis, analyze_structure, select_janus_pages
 except ImportError:
     import corpus
+    import editions
     import index as structural_index
     from model import DocumentKind, StandardDocument
     from semantics import analyze_semantics
@@ -104,6 +105,22 @@ RFC_TEXT = {
 # Release-specific ASN.1 modules. Each reviewed assignment starts on one
 # line, including the module's DEFINITIONS marker. Keep both CDD releases.
 ASN_MODULES = {
+    "CAM-PDU-Descriptions-v2.3.1.asn": (
+        "CAM-PDU-Descriptions", "2.3.1", 36,
+        "4abce4126042b6f702c1f80ff1dfe9f9cc1248950c9f505d68f8b79dac418800",
+    ),
+    "DENM-PDU-Descriptions-v2.3.1.asn": (
+        "DENM-PDU-Description", "2.3.1", 15,
+        "c0fa1aef4cf89606582e6322064cebc9fcae4a8a702aa6d7ff6c7098b1af716f",
+    ),
+    "VAM-PDU-Descriptions-v2.4.1.asn": (
+        "VAM-PDU-Descriptions", "draft-0.0.4-2.2.1", 10,
+        "a49ee1e97eb34eb1509219aad91e1f224db8b327b5ddbd4763aec8a193c7deff",
+    ),
+    "ETSI-ITS-CDD-60799344.asn": (
+        "ETSI-ITS-CDD", "60799344", 341,
+        "5b256fd75281a1403d8c6293409d59096f946faefa784ff99461c98f2c7d72b6",
+    ),
     "CPM-OriginatingStationContainers-v2.1.1.asn": (
         "CPM-OriginatingStationContainers", "2.1.1", 4,
         "333146879622e54a75969ee5d18c0b839ca5426f9f42c05744fc996ba921e10d",
@@ -160,10 +177,33 @@ ASN_PROFILES = {
     for name, (module, revision, _, _) in ASN_MODULES.items()
 }
 ASN_IDS = {profile.document_id for profile in ASN_PROFILES.values()}
-STRUCTURE_ONLY = OUTLINE_SOURCES.keys() | RFC_TEXT.keys() | ASN_IDS
+ARCHIVE_PROFILES = {
+    name: DocumentProfile(key, title, revision,
+        DocumentKind.SUPPORTING_DOCUMENT if key.startswith(("linux-", "wireshark-", "nxp-", "linktype-", "itu-r-"))
+        else DocumentKind.BASE_STANDARD)
+    for name, (key, title, revision, _) in editions.EDITIONS.items()
+}
+ARCHIVE_IDS = {profile.document_id for profile in ARCHIVE_PROFILES.values()}
+STRUCTURE_ONLY = OUTLINE_SOURCES.keys() | RFC_TEXT.keys() | ASN_IDS | ARCHIVE_IDS
 
 DOCUMENT_PROFILES = {
+    **ARCHIVE_PROFILES,
     **ASN_PROFILES,
+    "80211-2012.pdf": DocumentProfile(
+        "ieee80211-2012", "IEEE Std 802.11-2012", "2012", DocumentKind.BASE_STANDARD,
+    ),
+    "80211-2020.pdf": DocumentProfile(
+        "ieee80211-2020", "IEEE Std 802.11-2020", "2020", DocumentKind.BASE_STANDARD,
+    ),
+    "80211ax-2021.pdf": DocumentProfile(
+        "ieee80211ax-2021", "IEEE Std 802.11ax-2021", "2021", DocumentKind.AMENDMENT, ("ieee80211-2020",),
+    ),
+    "80211ba-2021.pdf": DocumentProfile(
+        "ieee80211ba-2021", "IEEE Std 802.11ba-2021", "2021", DocumentKind.AMENDMENT, ("ieee80211-2020",),
+    ),
+    "80211e-2005.pdf": DocumentProfile(
+        "ieee80211e-2005", "IEEE Std 802.11e-2005", "2005", DocumentKind.AMENDMENT, ("ieee80211-1999",),
+    ),
     "LIN_Specification_Package_2.2A.pdf": DocumentProfile(
         "lin-2.2a", "LIN Specification Package Revision 2.2A", "2.2A", DocumentKind.BASE_STANDARD,
     ),
@@ -388,6 +428,11 @@ DOCUMENT_PROFILES = {
 
 def discover_pdfs(standards_dir: Path) -> list[Path]:
     root = Path(standards_dir)
+    if (root / "source").is_dir():
+        root = root / "source"
+    if root.name == "source":
+        return [path for org in sorted(root.iterdir()) if org.is_dir()
+                for path in discover_pdfs(org)]
     paths = []
     for name in DOCUMENT_PROFILES:
         path = root / name
@@ -707,7 +752,14 @@ def extract_pdf_pages(
             if document_id in OUTLINE_SOURCES:
                 if document_id.startswith("itu-"):
                     text = text.translate(ITU_SYMBOLS)
+                if document_id == RR_VOLUME_2 and number == 1:
+                    # The Arabic library notice on the cover loses one noon in Poppler.
+                    text = text.replace("إﻟﻜﺘﺮو�ي", "إﻟﻜﺘﺮوني")
             elif is_etsi:
+                # The subset font in TS 138 211 maps italic i to BEL in both
+                # headings on pp. 113–114. Preserve the subscript in plain text.
+                if document_id == "etsi-ts-138211-v16.9.0" and number in (113, 114):
+                    text = re.sub(r"mapping from \x07([fs]) to", r"mapping from i_\1 to", text)
                 # Remove running headers and footers while preserving body alignment.
                 lines = text.splitlines()
                 text = "\n".join(
@@ -805,6 +857,10 @@ def publisher_outline(path: Path, document_id: str) -> tuple[tuple[int, str], ..
         (int(item.attrib["page"]), " ".join((item.text or "").split()))
         for item in ET.fromstring(xml.stdout).iter("item")
     )
+    if document_id in ARCHIVE_IDS:
+        if not items:
+            raise ValueError(f"{path.name}: missing publisher bookmarks")
+        return items
     if len(items) != OUTLINE_SOURCES[document_id][1]:
         raise ValueError(f"{path.name}: incomplete PDF outline ({len(items)} bookmarks)")
     if document_id == "imo-msc-593-111":
@@ -820,13 +876,21 @@ def publisher_outline(path: Path, document_id: str) -> tuple[tuple[int, str], ..
 
 
 def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.ExtractionRecord:
+    documents = tuple(documents)
     document_ids = {document.document_id for document in documents}
+    archive = document_ids & ARCHIVE_IDS
+    if archive and archive == document_ids and all(not d.source_path.endswith(".pdf") for d in documents):
+        return corpus.ExtractionRecord("publisher-text", "1", (), (("sqlite", sqlite3.sqlite_version),))
     if document_ids and document_ids <= ASN_IDS:
         return corpus.ExtractionRecord("asn1-text", "1", (), (("sqlite", sqlite3.sqlite_version),))
     if document_ids and document_ids <= RFC_TEXT.keys():
         return corpus.ExtractionRecord("rfc-editor-text", "1", (), (("sqlite", sqlite3.sqlite_version),))
     has_itu = any(document_id.startswith("itu-r-") for document_id in document_ids)
     version = ITU_EXTRACTOR_VERSION if has_itu else EXTRACTOR_VERSION
+    if any(key.startswith("ieee") for key in document_ids):
+        version += "+ieee-scope.1"
+    if archive or any(d.document_id == RR_VOLUME_2 and d.extracted_pdf_pages is None for d in documents):
+        version += "+archive.1"
     if any(re.match(r"ieee8021[a-z]", key) and key != "ieee8021dg-2025" for key in document_ids):
         version += "+802.1.1"
     if "anep-87-a-v2" in document_ids:
@@ -838,7 +902,7 @@ def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.Extr
     if document_ids.intersection(ASN_IDS):
         version += "+asn1.1"
     extra_tools = ()
-    if document_ids.intersection(OUTLINE_SOURCES):
+    if document_ids.intersection(OUTLINE_SOURCES) or any(k.startswith(editions.BOOKMARK_PREFIXES) for k in archive):
         version += "+outline.1"
         extra_tools = (("pdftohtml", tool_version("pdftohtml")),)
     return corpus.ExtractionRecord(
@@ -861,6 +925,18 @@ def expected_document(
     if not path.is_file():
         raise FileNotFoundError(f"missing standards source: {path}")
     profile = profile_for_pdf(path)
+    if path.name in ARCHIVE_PROFILES:
+        digest = editions.EDITIONS[path.name][3]
+        if corpus.sha256_file(path) != digest:
+            raise ValueError(f"{path.name}: SHA-256 does not match the registered edition")
+        if path.suffix != ".pdf":
+            if requested_pages is not None:
+                raise ValueError(f"{path.name}: text sources require the complete document")
+            count = 1 if path.suffix == ".html" else len(rfc_text_pages(path))
+            return StandardDocument(
+                profile.document_id, profile.title, profile.revision, profile.kind,
+                str(path.resolve()), digest, count,
+            )
     if path.name in ASN_MODULES:
         digest = ASN_MODULES[path.name][3]
         if requested_pages is not None:
@@ -882,6 +958,10 @@ def expected_document(
             kind=profile.kind, source_path=str(path.resolve()), source_sha256=digest, pdf_page_count=count,
         )
     information = pdfinfo(path)
+    if profile.document_id.startswith("ieee80211") and "Title" in information:
+        title = information["Title"].replace("™", "").replace("‐", "-")
+        if not title.startswith(profile.title):
+            raise ValueError(f"{path.name}: PDF title does not match {profile.title}")
     if profile.document_id.startswith("etsi-") and "Subject" in information:
         # Official ETSI PDFs expose the designation and edition in the subject.
         subject = information["Subject"].replace(" - ", " ")
@@ -924,15 +1004,23 @@ def expected_document(
         if source_sha256 != OUTLINE_SOURCES[profile.document_id][0]:
             raise ValueError(f"{path.name}: SHA-256 does not match the reviewed publisher PDF")
         selection = APPENDIX_18_PAGES if profile.document_id == RR_VOLUME_2 else None
-        if requested_pages is not None and requested_pages != selection:
+        if profile.document_id == RR_VOLUME_2 and requested_pages == tuple(range(1, page_count + 1)):
+            # Keep the six-page Appendix 18 contract for existing ARDORA callers.
+            selection = None
+        elif requested_pages is not None and requested_pages != selection:
             raise ValueError(f"{path.name}: omit --pages to use the reviewed outline coverage")
         requested_pages = selection
     if profile.document_id == "anep-87-a-v2" and source_sha256 != JANUS_SOURCE_SHA256:
         raise ValueError(f"{path.name}: SHA-256 {source_sha256} does not match the reviewed ANEP-87 PDF")
+    title = profile.title
+    if profile.document_id == RR_VOLUME_2 and requested_pages is None:
+        title = "ITU Radio Regulations Volume 2, Appendices"
+    elif (profile.document_id not in OUTLINE_SOURCES and profile.document_id not in ARCHIVE_IDS
+          and not profile.cover_title and profile.document_id != ISO_11898_1_2024_ID):
+        title = information.get("Title") or title
     return StandardDocument(
         document_id=profile.document_id,
-        title=(profile.title if profile.document_id in OUTLINE_SOURCES or profile.cover_title or profile.document_id == ISO_11898_1_2024_ID
-               else information.get("Title") or profile.title),
+        title=title,
         revision=profile.revision,
         kind=profile.kind,
         source_path=str(path.resolve()),
@@ -999,6 +1087,9 @@ def build(
     page_spec: str | None = None,
     force: bool = False,
 ) -> dict:
+    target = Path(output_dir).resolve()
+    if target.name == "processed" and (target.parent / "source").is_dir():
+        raise ValueError("choose a single index under processed/ or a separate scratch directory")
     paths = _pdf_paths(Path(standards_dir), pdfs)
     requested_pages = parse_page_spec(page_spec)
     if requested_pages is not None and len(paths) != 1:
@@ -1016,6 +1107,23 @@ def build(
     pages_by_document: dict[str, list[tuple[int, str]]] = {}
     with corpus.CorpusBuildTransaction(Path(output_dir)) as transaction:
         for path, document in zip(paths, documents):
+            key = document.document_id
+            if key in ARCHIVE_IDS or (key == RR_VOLUME_2 and document.extracted_pdf_pages is None):
+                if path.suffix == ".html":
+                    pages, labels = editions.html_text(path)
+                else:
+                    pages = (extract_pdf_pages(path, document.extracted_pdf_pages, document.pdf_page_count)
+                             if path.suffix == ".pdf" else rfc_text_pages(path))
+                    if key == RR_VOLUME_2 or key.startswith(editions.BOOKMARK_PREFIXES):
+                        labels = editions.bookmark_lines(key, pages, publisher_outline(path, key))
+                    else:
+                        labels = editions.heading_lines(key, pages)
+                analysis = analyze_structure(document, pages, labelled_lines=labels)
+                if not analysis.text.strip() or "\ufffd" in analysis.text:
+                    raise ValueError(f"{path.name}: missing or undecodable text")
+                analyses[key] = analysis
+                pages_by_document[key] = pages
+                continue
             if path.name in ASN_MODULES:
                 # CDD V2.4.1 includes four isolated Latin-1 acute accents in
                 # comments. Keep the original file and hash, normalize only the index.
@@ -1263,6 +1371,8 @@ def status(
     rows = []
     for document in expected:
         saved = recorded.get(document.document_id)
+        if saved and document.document_id == RR_VOLUME_2 and saved.extracted_pdf_pages is None:
+            document = replace(document, extracted_pdf_pages=None, title=saved.title)
         if saved is None:
             state = "missing"
         elif saved.source_sha256 != document.source_sha256:
@@ -1296,3 +1406,37 @@ def status(
         "corpus_documents": counts,
         "source_errors": source_errors,
     }
+
+
+def check_archive(archive: Path) -> int:
+    """Verify coverage independently of profile discovery, including unknown files."""
+    root = archive.resolve()
+    sources = {p for p in (root / "source").rglob("*") if not p.is_dir()}
+    if not sources:
+        raise ValueError(f"{root}: no sources")
+    covered = set()
+    for path in sorted((root / "processed").rglob("corpus.json")):
+        index = path.parent
+        organization = index.relative_to(root / "processed").parts[0]
+        documents = corpus.load_manifest(index).documents
+        paths = []
+        for doc in documents:
+            source = root / "source" / organization / Path(doc.source_path).name
+            if source not in sources or str(source) != doc.source_path:
+                raise ValueError(f"{index}: missing or misplaced source {doc.source_path}")
+            paths.append(str(source))
+        report = status(index, pdfs=paths)
+        if report["source_errors"] or report["corpus_state"] != "ready" or report["extractor_state"] != "fresh":
+            reason = report["source_errors"] or report["corpus_error"] or "stale extractor"
+            raise ValueError(f"{index}: {reason}")
+        for doc, current in zip(documents, report["documents"], strict=True):
+            if (doc.document_id != current["document_id"] or doc.pdf_page_count != current["pdf_page_count"]
+                    or not report["corpus_documents"][doc.document_id]["nodes"]):
+                raise ValueError(f"{index}: invalid index entry for {doc.document_id}")
+            if current["state"] == "fresh":
+                covered.add(Path(doc.source_path))
+            elif current["state"] != "partial" or doc.document_id != RR_VOLUME_2:
+                raise ValueError(f"{index}: {doc.document_id} is {current['state']}")
+    if missing := sources - covered:
+        raise ValueError("missing full index for " + ", ".join(map(str, sorted(missing))))
+    return len(covered)

@@ -13,13 +13,15 @@ description: Retrieve and cite ETSI ITS Release 2 requirements for ITS-G5 radio 
 | `ts_10330003v020401p.pdf` | `etsi-ts-103300-3-v2.4.1` |
 | `ts_1038360402v020101p.pdf` | `etsi-ts-103836-4-2-v2.1.1` |
 
-Use Bash. Set `standards_root` to the PDF directory and `corpus` to the dedicated ETSI index, usually `"$standards_root/processed/etsi"`. Check it before building.
+Use Bash. Set `standards_root` to the project archive and `corpus` to the dedicated ETSI index, usually `"$standards_root/processed/etsi"`. Check it before building.
 
 ```bash
+etsi_dir="$standards_root/source/etsi"
+[ -d "$etsi_dir" ] || etsi_dir="$standards_root"  # Legacy flat archive
 sources=(--standards-dir "$standards_root" --output "$corpus"
-  --pdf "$standards_root/en_303797v020101p.pdf"
-  --pdf "$standards_root/ts_10330003v020401p.pdf"
-  --pdf "$standards_root/ts_1038360402v020101p.pdf")
+  --pdf "$etsi_dir/en_303797v020101p.pdf"
+  --pdf "$etsi_dir/ts_10330003v020401p.pdf"
+  --pdf "$etsi_dir/ts_1038360402v020101p.pdf")
 ./bin/process-standards status "${sources[@]}"
 ```
 
@@ -33,6 +35,8 @@ Reuse the index when it reports `corpus=ready`, `extractor=fresh` and the requir
 ```
 
 Pass the same `--output "$corpus"` to each lookup. Search requires all word tokens and ranks an exact title more highly. Extra quotes inside the search string do not enforce phrase matching. Use `get` with the document ID for a known label.
+
+The full `processed/etsi` index includes ASN.1 modules and 5G specifications. To rebuild the full collection, point `--standards-dir` at `source/etsi` and omit the PDF selection.
 
 Use `get bibliography` with the citing document ID for a reference outside the index. In TS 103 836-4-2, `i.1` identifies the media-independent GeoNetworking specification. An undated reference can resolve to the sole indexed edition, so check the project's edition choice.
 

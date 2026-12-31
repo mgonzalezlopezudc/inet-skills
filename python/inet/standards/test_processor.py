@@ -14,6 +14,53 @@ except ImportError:
 
 
 class StandardsProcessorTest(unittest.TestCase):
+    def test_archive_requires_complete_local_coverage_and_original_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source" / "ietf" / "rfc7252.txt"
+            source.parent.mkdir(parents=True)
+            source.write_text("Cover\n\f1.  Introduction\nBody\nAppendix A.  Example\n")
+            output = root / "processed" / "ietf"
+            entry = processor.editions.EDITIONS[source.name]
+            with mock.patch.dict(processor.editions.EDITIONS, {
+                source.name: (*entry[:3], corpus.sha256_file(source)),
+            }):
+                self.assertEqual(processor.discover_pdfs(root), [source])
+                with self.assertRaisesRegex(ValueError, "single index"):
+                    processor.build(output.parent, source.parent)
+                processor.build(output, source.parent)
+                self.assertEqual(processor.check_archive(root), 1)
+                self.assertEqual(processor.get(output, kind="clause", label="1")["page_start"], 2)
+                self.assertEqual(processor.get(output, kind="clause", label="A")["title"], "Example")
+                self.assertEqual(processor.search(output, "Cover")[0]["node_id"], "rfc7252:page:1")
+                extra = source.with_name("unregistered.txt")
+                extra.touch()
+                with self.assertRaisesRegex(ValueError, "missing full index"):
+                    processor.check_archive(root)
+                extra.unlink()
+                source.write_text("Changed")
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
+                    processor.check_archive(root)
+
+    def test_html_headings_and_inline_content_exclude_scripts_and_navigation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "sample.html"
+            source.write_text("<nav>Menu</nav><script>hidden</script><h2><span>3.1</span>. "
+                              "Setup</h2><p>First &amp; <b>second</b></p>")
+            pages, headings = processor.editions.html_text(source)
+            self.assertEqual(pages, [(1, "3.1. Setup\nFirst & second")])
+            self.assertEqual(headings, {(1, 1): ("3.1", "Setup")})
+
+    def test_bookmarks_disambiguate_numbered_program_lines_and_headings(self):
+        pages = [(1, "3.1   Wrong page"), (2, "3.1  SET X\n3.1     Setup\n61     ENDIF")]
+        labels = processor.editions.bookmark_lines("etsi-example", pages, [(2, "3.1 Setup")])
+        self.assertEqual(labels, {(2, 2): ("3.1", "Setup")})
+
+    def test_amendments_identify_their_base_editions(self):
+        for suffix, base in (("ax-2021", "2020"), ("ba-2021", "2020"), ("e-2005", "1999")):
+            profile = processor.profile_for_pdf(f"80211{suffix}.pdf")
+            self.assertEqual(profile.amends, ("ieee80211-" + base,))
+
     def test_2016_discovery_preserves_separate_base_editions(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -26,13 +73,13 @@ class StandardsProcessorTest(unittest.TestCase):
             ):
                 (root / name).touch()
             self.assertEqual(
-                {"80211-2016.pdf", "80211ax-2024.pdf", "80211be-2024.pdf"},
+                {"80211-2016.pdf", "80211-2020.pdf", "80211ax-2024.pdf", "80211be-2024.pdf"},
                 {path.name for path in processor.discover_pdfs(root)},
             )
             canonical = root / "80211-2024.pdf"
             canonical.touch()
             self.assertEqual(
-                {"80211-2016.pdf", "80211-2024.pdf", "80211be-2024.pdf"},
+                {"80211-2016.pdf", "80211-2020.pdf", "80211-2024.pdf", "80211be-2024.pdf"},
                 {path.name for path in processor.discover_pdfs(root)},
             )
             self.assertEqual(

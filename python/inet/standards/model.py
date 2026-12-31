@@ -25,6 +25,7 @@ class DocumentKind(str, Enum):
 
 
 class NodeKind(str, Enum):
+    PAGE = "page"
     CLAUSE = "clause"
     TABLE = "table"
     FIGURE = "figure"

@@ -2,9 +2,14 @@
 
 | Source filename | Document ID | Kind |
 | --- | --- | --- |
+| `80211-2012.pdf` | `ieee80211-2012` | IEEE Std 802.11-2012 base standard |
 | `80211-2016.pdf` | `ieee80211-2016` | IEEE Std 802.11-2016 base standard |
+| `80211-2020.pdf` | `ieee80211-2020` | IEEE Std 802.11-2020 base standard |
 | `80211-2024.pdf` | `ieee80211-2024` | IEEE Std 802.11-2024 base standard |
+| `80211ax-2021.pdf` | `ieee80211ax-2021` | IEEE Std 802.11ax-2021 amendment |
+| `80211ba-2021.pdf` | `ieee80211ba-2021` | IEEE Std 802.11ba-2021 amendment |
 | `80211be-2024.pdf` | `ieee80211be-2024` | Amendment to IEEE Std 802.11-2024 |
+| `80211e-2005.pdf` | `ieee80211e-2005` | IEEE Std 802.11e-2005 amendment |
 | `802154-2024.pdf` | `ieee802154-2024` | IEEE Std 802.15.4-2024 base standard |
 
 The legacy filename `80211ax-2024.pdf` is accepted for the same base document. Automatic discovery prefers `80211-2024.pdf` when both filenames exist.

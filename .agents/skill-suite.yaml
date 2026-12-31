@@ -230,6 +230,7 @@ skills:
     deployment_files: &standards_processor_files
       - bin/process-standards
       - python/inet/standards/corpus.py
+      - python/inet/standards/editions.py
       - python/inet/standards/index.py
       - python/inet/standards/main.py
       - python/inet/standards/model.py

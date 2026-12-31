@@ -168,6 +168,19 @@ class StandardsSemanticsTest(unittest.TestCase):
         self.assertEqual(model.ReferenceStatus.UNRESOLVED, reference.status)
         self.assertIsNone(reference.target_node_id)
 
+        other = self.document("ieee80211-2020")
+        _, references = semantics.analyze_semantics({
+            "ieee80211-2016": older_base,
+            "ieee80211-2024": self.base_analysis(),
+            other.document_id: structure.analyze_structure(other, [(1, "10.25.3 Other setup\n")]),
+        })
+        (reference,) = references["ieee80211-2016"]
+        self.assertEqual(model.ReferenceStatus.UNRESOLVED, reference.status)
+        self.assertIsNone(reference.target_node_id)
+        self.assertEqual(reference.candidate_target_ids, (
+            "ieee80211-2020:clause:10.25.3", "ieee80211-2024:clause:10.25.3",
+        ))
+
     def test_annex_prose_does_not_create_partial_labels(self):
         text = (
             "3. Local material\n3.1 Discussion\n"

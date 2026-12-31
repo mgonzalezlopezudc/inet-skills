@@ -33,7 +33,7 @@ def add_common_options(parser: argparse.ArgumentParser) -> None:
 
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Build and navigate a canonical IEEE, ETSI, AUTOSAR, FlexRay, ITU, RFC, ISO and NATO standards corpus."
+        description="Build and navigate a local standards corpus."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -42,7 +42,7 @@ def create_parser() -> argparse.ArgumentParser:
     )
     add_common_options(build_parser)
     build_parser.add_argument(
-        "--pdf", "--source", action="append", default=None, help="reviewed PDF, ASN.1 module or RFC text to process; repeatable"
+        "--pdf", "--source", action="append", default=None, help="registered PDF, ASN.1, HTML or text source (repeatable)"
     )
     build_parser.add_argument(
         "--pages", help="partial single-document PDF pages, e.g. 1-5,10"
@@ -55,6 +55,11 @@ def create_parser() -> argparse.ArgumentParser:
     add_common_options(status_parser)
     status_parser.add_argument("--pdf", "--source", action="append", default=None)
     status_parser.add_argument("--json", action="store_true")
+
+    check_parser = subparsers.add_parser(
+        "check-archive", help="verify every source has a current full index under its organization"
+    )
+    check_parser.add_argument("archive", type=Path)
 
     clauses_parser = subparsers.add_parser(
         "check-clauses", help="verify exact clauses in fresh indexes and print their node IDs"
@@ -276,13 +281,15 @@ def check_clause(source: str, index: str, document_id: str, label: str) -> str:
     # Status reports the source page count. Compare the archived count too.
     recorded = [item for item in state["manifest"]["documents"] if item["document_id"] == document_id]
     # Appendix 18 is the only reviewed partial profile.
-    appendix = document_id == processor.RR_VOLUME_2
+    regulations = document_id == processor.RR_VOLUME_2
+    appendix = regulations and document["state"] == "partial"
     expected_pages = list(processor.APPENDIX_18_PAGES) if appendix else None
     if (document["document_id"] != document_id
             or len(recorded) != 1 or recorded[0]["pdf_page_count"] != document["pdf_page_count"]
             or document["state"] != ("partial" if appendix else "fresh")
             or document["extracted_pdf_pages"] != expected_pages
-            or (appendix and document["pdf_page_count"] != 811)):
+            or recorded[0]["extracted_pdf_pages"] != expected_pages
+            or (regulations and document["pdf_page_count"] != 811)):
         raise ValueError(f"{source}: expected current index and reviewed coverage for {document_id}")
     item = processor.get(output_dir=Path(index), document_id=document_id, kind="clause", label=label)
     if item["node_id"] != canonical_node_id(document_id, NodeKind.CLAUSE, label):
@@ -309,6 +316,9 @@ def main(argv=None) -> int:
                 pdfs=args.pdf,
             )
             print_json_or(result, args.json, print_status)
+        elif args.command == "check-archive":
+            count = processor.check_archive(args.archive)
+            print(f"{args.archive}: {count} sources verified")
         elif args.command == "check-clauses":
             # Report success only after every requested clause has passed.
             nodes = [check_clause(*request) for request in args.clause]
