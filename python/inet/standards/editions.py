@@ -9,12 +9,545 @@ import re
 from html.parser import HTMLParser
 
 
+# A repeated term has no canonical node. Pin the complete source and each
+# reviewed paragraph separately, in PDF order (clause, page, start, end, hash).
+DEFINITION_REVIEWS = {
+    ("ieee80211-2020", "group temporal key (gtk)"): (
+        "b8977c7d97fd6b5557a520fcbc4bb8be65af37e79441be67e92170be05905ca7",
+        "group temporal key (GTK)",
+        (
+            ("3.1", 163, 1052707, 1052949, "6ab2690111ac82b1ed41cb34d5e7024429a51932d8c3354fd3364b57620012ae"),
+            ("3.2", 184, 1128130, 1128248, "3da616bf0952a89498d140b23cd5dac5764b8fe4cfc95c0584fe00a40e4235d7"),
+        ),
+    ),
+}
+
+
+# Reviewed edition qualifiers. Scope each offset to the full extracted text,
+# including qualifiers shared across a list and bibliography aliases such as [Q].
+# Undated citations without a declared base supply candidates only.
+IEEE_UNDATED = {
+    "ieee80211-2016": {7102694: "ieee8021as-2020"},
+    "ieee80211-2020": {6448911: "ieee8021q-2022"},
+    "ieee80211-2024": {7815190: "ieee8021q-2022"},
+    "ieee8021cb-2017": {94712: "ieee8021ac-2016", 95065: "ieee8021ac-2016"},
+    "ieee8021q-2022": {557019: "ieee8023-2022"},
+}
+
+IEEE_CITATIONS = {
+    "ieee80211-2016": ("f009ee9db0651ab1a3508490322ecb224882ffcabac49cc2e5d660705954e2b3", {
+        "ieee802-2014": (
+            2720589, 6286940,
+        ),
+    }),
+    "ieee80211-2020": ("df73e5696ba640c7f0778eb713e4bd9f5f55b8be38eeecd5750a1799e6106734", {
+        "ieee802-2014": (
+            3248723, 3294057,
+        ),
+        "ieee8021as-2020": (
+            9012361,
+        ),
+    }),
+    "ieee80211-2024": ("f7eb72c148e8a3ec4342edb0927cff3d6f0691282d928e63195322a4a46989e8", {
+        "ieee802-2014": (
+            3051248, 3102000,
+        ),
+        "ieee8021as-2020": (
+            11288308,
+        ),
+    }),
+    "ieee80211be-2024": ("c9ce117dd83a83f816d5d6908aba0ba7af950a500ff9b4e26e5fcfdeba550627", {
+        "ieee80211-2024": (
+            1464319,
+        ),
+    }),
+    "ieee8021as-2020": ("28bdf2aff0f3165624eafbaa8a64ac33c9f7051d27bee5485a94c47c68231872", {
+        "ieee1588-2019": (
+            93917, 127526, 172556, 199107, 209386, 210016, 210422, 211290,
+            212674, 212788, 213939, 219129, 548508, 549505, 550187, 551842,
+            555918, 556291, 573413, 576641, 578900, 587104, 589133, 590789,
+            592694, 623938, 770100, 784917, 785077, 787462, 905969, 1406729,
+            1409078, 1528729, 1529331, 1529775, 1533556, 1534892, 1537237, 1537528,
+            1537845,
+        ),
+        "ieee8021q-2018": (
+            84552, 197233, 545605, 765983, 766650,
+        ),
+        "ieee8023-2018": (
+            109458, 112809, 158643, 158657, 903597, 903607, 903617, 903631,
+            904424, 904718, 905124, 905148, 916700,
+        ),
+        "ieee8021ac-2016": (
+            114122,
+        ),
+        "ieee80211-2016": (
+            817044, 831437, 831963, 850976, 860280, 860528, 860898, 861159,
+            861488, 890866, 891269, 892071, 892884, 892997, 894727, 894862,
+            895396, 895972,
+        ),
+    }),
+    "ieee8021as-2020-cor1-2021": ("5b9e4961e5f8659435a26561649af48e74ca51133fa078211714951c8f3d5e6b", {
+        "ieee8023-2018": (
+            33642,
+        ),
+        "ieee8021as-2020": (
+            81646,
+        ),
+    }),
+    "ieee8021asdn-2024": ("a18dee126327af73884a4691207a4bbf8496a483b6ad47125bc0df6b0aca4a6c", {
+        "ieee8021as-2020": (
+            152110,
+        ),
+    }),
+    "ieee8021cb-2017": ("5fc0cac13928ae72b291cad401461298cd0c188be9e8138c226beee8f677f400", {
+        "ieee8021q-2014": (
+            69157, 114777, 116587, 118103, 121249, 180801, 186100, 190127,
+            215081,
+        ),
+        "ieee802-2014": (
+            74037, 77615,
+        ),
+    }),
+    "ieee8021cbdb-2021": ("a07a4820409185ac082e6c14dc9a8b666bdb7d9f026f243520be65831e2189bf", {
+        # Redline replaces the printed 2014 edition with 2018.
+        "ieee8021q-2018": (
+            54201, 54593, 55315, 56824, 75846, 76231, 76622, 77345,
+        ),
+        "ieee8021ac-2016": (
+            48436, 48794,
+        ),
+    }),
+    "ieee8021dc-2024": ("db597e616662e42cf7f317d1e5d620a238d926990148ddf55555669adb85c2a7", {
+        "ieee8021q-2022": (
+            48347, 73805, 74307, 74684, 82909, 83488, 84048, 84074,
+            84135, 84274, 84367, 84934, 87274, 88021, 117151,
+        ),
+    }),
+    "ieee8021dg-2025": ("996aadbf6aa562da47e66f3f3d7b5471c8fffe592bd9c7ddbe627dee8ef0e4ef", {
+        "ieee8021q-2022": (
+            76796, 81632, 88712, 131104, 151010, 151104, 151691, 151709,
+            157256,
+        ),
+        "ieee8021ae-2018": (
+            131776,
+        ),
+        "ieee8021cb-2017": (
+            168638, 170491,
+        ),
+    }),
+    "ieee8021q-2022": ("9c44900cc7f67fcaca83ed1be6b9cad3b87f7c356349d42747884e11d368a458", {
+        "ieee802-2014": (
+            876470, 4767964,
+        ),
+        "ieee8021ac-2016": (
+            877366, 891300, 7934046, 7934284, 7934957,
+        ),
+        "ieee80211-2016": (
+            7527382,
+        ),
+    }),
+}
+
+
+# Reviews preserve the printed citation. Only offer navigation for a complete
+# matching PDF, and bind source offsets to the exact layout extraction.
+REVIEW_PDFS = {
+    "etsi-ts-102894-2-v2.4.1": "564d5239abe03fd7f7df7f55b08c02ecb38ad80fb394e78e7524fd2ef454b97e",
+    "etsi-ts-103324-v2.1.1": "baba360d53119dbb3255dc060b1bea4aae3792be2877f0a0b85aadd3aa4d90c5",
+    "etsi-ts-103836-4-1-v2.2.1": "df3ca98b1b6219035a96a16188f4eedd7aeab4cdf3f4ca10cfa134a880ad223f",
+    "etsi-ts-103836-4-2-v2.1.1": "96d28880804ac4942e707e774efaea94489b1b73b2ac29b69ddb3d79f77e8649",
+    "etsi-ts-103836-5-1-v2.1.1": "3d7046e73250b2df49c06b635cfb21d111b9c3a7101d2250c3579a5f07740e37",
+    "flexray-epl-3.0.1": "b1c695cf72a3b5d0f408c1928cd9f38dbbcb5fbeee3ba436e244afff1d3f19eb",
+    "ieee1588-2019": "b38506c6bc8c6dc8cc792c6237893e9634ba9375cb09aa7f846fbc77cf62c36e",
+    "ieee802-2014": "f10e86b96c951cc9f3bfefabde31f8c218b17e01c4ca8997b0981e3ac74db4d8",
+    "ieee80211-2016": "07e4a25d2a406aa3f0462a7fb7b8650110aa8541166bb888bd82fd2ba7f54dab",
+    "ieee80211-2020": "b8977c7d97fd6b5557a520fcbc4bb8be65af37e79441be67e92170be05905ca7",
+    "ieee80211-2024": "c08beb0e16bf8c36465a331d349dd8b8ea79b28d4a320288312ddeb5ce8d9bb1",
+    "ieee80211ax-2021": "8d978722e0bb4479922f221b85d5116ef268f22113f93f3f2a18ea065ba05d77",
+    "ieee80211be-2024": "1cfaa528107267aa65ae8d21b43ebcfcd3a109239df4e953f83f99f18e21dbab",
+    "ieee8021as-2020": "b27e4706f786352314a791ece80965d07b8585938a9167af9c73143bb0d00409",
+    "ieee8021as-2020-cor1-2021": "e5c484458d4b0d948e7bddbcd86caaa6545a0d67728af26e94876763f4a85b48",
+    "ieee8021q-2022": "8d3e1079ac5d72d6ed1737ed8db2f31c40a211a8797533daaacbd8962b5221d1",
+}
+
+REVIEW_TEXTS = {
+    "etsi-ts-102894-2-v2.4.1": "0f7ffc114d9bc418519c7cf14df3ceda794b0226893de9e292881b20f627f029",
+    "etsi-ts-103324-v2.1.1": "7aead01f1ae191660613d58a4e477cff5a6d3240536fb9921579ceb321db5579",
+    "etsi-ts-103836-4-2-v2.1.1": "69c0e1ccb55c89a8a1aa1bd5e638275e136db2db6387474c614eae8e0f8178cf",
+    "flexray-epl-3.0.1": "11cd7d6b7663b9b6b7e81eb54cbb318570f0e08598652ad67f4c794361850af3",
+    "ieee80211-2016": "f009ee9db0651ab1a3508490322ecb224882ffcabac49cc2e5d660705954e2b3",
+    "ieee80211-2020": "df73e5696ba640c7f0778eb713e4bd9f5f55b8be38eeecd5750a1799e6106734",
+    "ieee80211-2024": "f7eb72c148e8a3ec4342edb0927cff3d6f0691282d928e63195322a4a46989e8",
+    "ieee80211be-2024": "c9ce117dd83a83f816d5d6908aba0ba7af950a500ff9b4e26e5fcfdeba550627",
+    "ieee8021as-2020": "28bdf2aff0f3165624eafbaa8a64ac33c9f7051d27bee5485a94c47c68231872",
+    "ieee8021q-2022": "9c44900cc7f67fcaca83ed1be6b9cad3b87f7c356349d42747884e11d368a458",
+}
+
+# Source offsets, printed text, assessment, evidence and related node IDs.
+CITATION_REVIEWS = {
+    "etsi-ts-102894-2-v2.4.1": (
+        ((15996, 16073), "[i.5]", "related",
+         "V2.4.1 p. 7 prints [i.5] for TR 103 902. Both links share the destination of clause 3.1’s "
+         "[i.2] link and lead to bibliography [i.2] on p. 6.",
+         ("etsi-ts-102894-2-v2.4.1:bibliography:i.2",)),
+    ),
+    "etsi-ts-103324-v2.1.1": (
+        ((39649,), "clause 7.2.2", "related",
+         "CPM Table 2 on p. 12 describes BTP-B while citing undated [6], clause 7.2.2. In TS 103 "
+         "836-5-1 V2.1.1, pp. 10–11 place BTP-A in 7.2.2 and BTP-B in 7.3.2. V2.0.0 delegates to EN 302 "
+         "636-5-1 V2.2.1, which uses the same numbering.",
+         ("etsi-ts-103836-5-1-v2.1.1:clause:7.3.2",)),
+        ((74206,), "clause 6.1.2.4", "related",
+         "Clause 7.1.1 on p. 23 prints 6.1.2.4, which is absent in this edition, for perceived-object "
+         "selection under 6.1.2.3 on pp. 16–17. Clause 7.1.8 on p. 28 independently refers to 6.1.2.3 "
+         "for selecting transmitted objects. No embedded link supplies a destination.",
+         ("etsi-ts-103324-v2.1.1:clause:6.1.2.3",)),
+        ((116238,), "clause 6.1.2.4", "related",
+         "Table F.1 on p. 39 prints 6.1.2.4, which is absent in this edition, for ObjectInclusionConfig "
+         "and its two selection modes under 6.1.2.3 on p. 16. No embedded link supplies a destination.",
+         ("etsi-ts-103324-v2.1.1:clause:6.1.2.3",)),
+        ((116758,), "clause 6.1.2.4", "related",
+         "Table F.1 on p. 39 prints 6.1.2.4, which is absent in this edition, for the application of "
+         "ObjectPerceptionQualityThreshold to object selection under 6.1.2.3 on p. 16. No embedded link "
+         "supplies a destination.",
+         ("etsi-ts-103324-v2.1.1:clause:6.1.2.3",)),
+        ((117489,), "clause 6.1.2.4", "related",
+         "Table F.1 on p. 39 prints 6.1.2.4, which is absent in this edition, for the Type-B position "
+         "change criterion under 6.1.2.3 on p. 17. No embedded link supplies a destination.",
+         ("etsi-ts-103324-v2.1.1:clause:6.1.2.3",)),
+        ((118221,), "clause 6.1.2.4", "related",
+         "Table F.1 on p. 39 prints 6.1.2.4, which is absent in this edition, for the Type-B ground "
+         "speed change criterion under 6.1.2.3 on p. 17. No embedded link supplies a destination.",
+         ("etsi-ts-103324-v2.1.1:clause:6.1.2.3",)),
+        ((119186,), "clause 6.1.2.4", "related",
+         "Table F.1 on p. 39 prints 6.1.2.4, which is absent in this edition, for the Type-B ground "
+         "velocity orientation change criterion under 6.1.2.3 on p. 17. No embedded link supplies a "
+         "destination.",
+         ("etsi-ts-103324-v2.1.1:clause:6.1.2.3",)),
+    ),
+    "etsi-ts-103836-4-2-v2.1.1": (
+        ((33418,), "clause 7.1.2", "related",
+         "Clause 6.2.2 on p. 12 cites absent 7.1.2 for TST(POS, GN_ADDR). Reference [i.1] is undated. "
+         "In both indexed editions, V2.1.1 and V2.2.1, clause 8.2.2 on p. 17 lists that timestamp. The "
+         "predecessor TS 102 636-4-1 V1.1.1 p. 15 uses 7.1.2 for Location Table Entry data.",
+         ("etsi-ts-103836-4-1-v2.2.1:clause:8.2.2",)),
+        ((34240,), "clause 7.1", "related",
+         "Clause 6.2.3 on p. 12 cites absent 7.1 for general LocTEX-G5 updates. Both 4-1 editions put "
+         "the Location Table in 8.2 on pp. 17–18 and SHB receive updates in 10.3.10.3 on p. 59. Clause "
+         "8.2.3 addresses expiry, which 4-2 p. 13 cites separately. Reference [i.1] is undated. Check "
+         "the applicable edition before using the V2.2.1 lookup.",
+         ("etsi-ts-103836-4-1-v2.2.1:clause:8.2", "etsi-ts-103836-4-1-v2.2.1:clause:10.3.10.3")),
+        ((34448,), "clause 8.8.4", "related",
+         "Clause 6.2.3 on p. 12 cites absent 8.8.4 to identify received SHB packets. Both 4-1 editions "
+         "identify the SHB header in 9.8.4 on pp. 30–31 and give receipt and position-vector update "
+         "rules in 10.3.10.3 on p. 59. Clause 6.2.3 on p. 13 independently cites 9.8.4 for the header. "
+         "Reference [i.1] is undated. Check the applicable edition before using the V2.2.1 lookup.",
+         ("etsi-ts-103836-4-1-v2.2.1:clause:9.8.4", "etsi-ts-103836-4-1-v2.2.1:clause:10.3.10.3")),
+        ((40106,), "table 15", "related",
+         "Clause 6.3.3 on p. 14 cites Table 15 to identify the SHB field replaced by DCC-MCO. In both "
+         "4-1 editions, Table 15 on p. 33 covers BEACON and Table 13 on p. 31 covers SHB. Table 13 puts "
+         "the media-dependent field at octets 36–39, while 4-2 Table 3 gives 40–43. Reference [i.1] is "
+         "undated. Check the applicable edition before using the V2.2.1 lookup.",
+         ("etsi-ts-103836-4-1-v2.2.1:table:13",)),
+    ),
+    "flexray-epl-3.0.1": (
+        ((300318,), "section 9.8.6.2", "related",
+         "Clause 11.3 on p. 123 prints absent 9.8.6.2 for active-star TxD thresholds. Page 107 gives "
+         "the thresholds in 9.8.7.2, Table 9-21, with a reciprocal reference to 11.3. The index has "
+         "Table 9-21 and lacks the printed 9.8.7.2 heading.",
+         ("flexray-epl-3.0.1:table:9-21",)),
+    ),
+    "ieee80211-2016": (
+        ((4586844,), "Table 9-629", "related",
+         "The link on Table 9-629 stays on p. 1146, where Table 9-280 lists RLQP information IDs. A "
+         "second citation on that page names 9-280.",
+         ("ieee80211-2016:table:9-280",)),
+        ((5031585,), "8.4.2.2", "related",
+         "The cited SSID field is defined in 9.4.2.2 on p. 791. The printed number has no matching "
+         "heading in this edition.",
+         ("ieee80211-2016:clause:9.4.2.2",)),
+        ((6552958, 6569948), "11.5.18", "related",
+         "The parenthetical subject is termination of an RSNA security association. Clause 12.6.18 on "
+         "p. 2002 covers that procedure.",
+         ("ieee80211-2016:clause:12.6.18",)),
+        ((6592501,), "21.7", "related",
+         "The LP SC Used field concerns low-power single-carrier operation. The matching heading is "
+         "20.7 on p. 2482 in the 2016 edition.",
+         ("ieee80211-2016:clause:20.7",)),
+        ((10304878,), "9.1710.20", "related",
+         "The combined number is printed in the PDF. Its link opens p. 1374, where 10.20 covers group "
+         "ID and partial AID for VHT transmissions.",
+         ("ieee80211-2016:clause:10.20",)),
+    ),
+    "ieee80211-2020": (
+        ((8533921,), "21.7", "related",
+         "The LP SC Used field concerns low-power single-carrier operation. The 2020 edition puts that "
+         "subject in 20.6 on p. 2994.",
+         ("ieee80211-2020:clause:20.6",)),
+        ((9152205,), "11.24.16.4.4", "related",
+         "Clause 11.21.16.4.4 on p. 2306 covers block acknowledgments for GLK-GCR. The cited number has "
+         "no heading in this edition.",
+         ("ieee80211-2020:clause:11.21.16.4.4",)),
+    ),
+    "ieee80211-2024": (
+        ((3390887,), "Table 9-28f", "related",
+         "PDF p. 738 prints Table 9-28f without an embedded link. The adjacent Table 9-43 has the named "
+         "NDP Announcement variant encodings.",
+         ("ieee80211-2024:table:9-43",)),
+        ((6356268,), "9.4.2.55.3", "related",
+         "PDF p. 1476 retains §9.4.2.55.3, the A-MPDU Parameters heading in the 2020 edition (PDF p. "
+         "1124). The 2024 counterpart spans PDF pp. 1125–1126 and defines the named spacing subfield in "
+         "Table 9-225.",
+         ("ieee80211-2024:clause:9.4.2.54.3",)),
+        ((6548434,), "Table 9-994", "related",
+         "PDF p. 1524 calls the digital beamforming matrix illustration Table 9-994. The embedded link "
+         "leads to the same-page illustration captioned Figure 9-994.",
+         ("ieee80211-2024:figure:9-994",)),
+        ((7591974,), "10.47.9", "related",
+         "PDF p. 1817 prints §10.47.9, the TWT parameter ranges clause in 802.11ax-2021 (PDF p. 281). "
+         "The matching heading in 2024 is §10.46.9 on PDF p. 2364.",
+         ("ieee80211-2024:clause:10.46.9",)),
+        ((7955721,), "9.42.2", "open",
+         "PDF p. 1914 prints §9.42.2 without an embedded link or a matching heading. 802.11ax-2021 PDF "
+         "p. 241 repeats the label. Section 26.5.2 on PDF p. 4008 covers UL MU operation broadly and "
+         "leaves the exact intended reference uncertain.",
+         ()),
+        ((10747786,), "21.7", "related",
+         "PDF p. 2543 prints §21.7 without an embedded link. Section 20.6 on PDF p. 3535 covers the DMG "
+         "low-power single-carrier mode named in the reference.",
+         ("ieee80211-2024:clause:20.6",)),
+        ((11546593,), "Figure 0-1", "related",
+         "PDF p. 2734 prints Figure 0-1. The caption of the same-page Figure 11-71 matches the "
+         "reference’s description of FTM primitives and timestamps for passive trigger-based ranging.",
+         ("ieee80211-2024:figure:11-71",)),
+        ((11738331,), "11.24.16.4.4", "related",
+         "PDF p. 2776 prints §11.24.16.4.4 without an embedded link. The next page contains "
+         "§11.21.16.4.4 on exactly the named GLK-GCR block acknowledgment procedure.",
+         ("ieee80211-2024:clause:11.21.16.4.4",)),
+        ((14765410,), "20.5.3.2.4.2", "related",
+         "The second citation on p. 3538 repeats the BPSK label for QPSK. The QPSK heading is "
+         "20.5.3.2.4.3 on p. 3529. See ieee80211-2024@14737803:14737835.",
+         ()),
+        ((14782879,), "10.39.6.2.2", "related",
+         "PDF p. 3542 prints §10.39.6.2.2 without an embedded link. The title of §10.38.6.2.2 on PDF p. "
+         "2161 matches the named service period with TDD channel access.",
+         ("ieee80211-2024:clause:10.38.6.2.2",)),
+        ((14783187,), "10.42.10.3", "related",
+         "PDF p. 3542 prints §10.42.10.3 without an embedded link. Section 10.41.10.3 on PDF p. 2300 "
+         "matches the parenthetical topic of asymmetric-link beamforming.",
+         ("ieee80211-2024:clause:10.41.10.3",)),
+        ((16968660,), "10.47.8", "related",
+         "PDF p. 4074 prints §10.47.8, the TWT teardown clause in 802.11-2020 (PDF p. 1995). The same "
+         "procedure appears in §10.46.8 on 2024 PDF p. 2364.",
+         ("ieee80211-2024:clause:10.46.8",)),
+        ((18555047,), "Clause 28.4.6.2", "related",
+         "The diagram on PDF p. 4419 prints §28.4.6.2. The prose on PDF p. 4420 directs the identical "
+         "NON_EDMG_DUP_C_MODE case to §28.4.7.2, whose heading is on PDF p. 4486.",
+         ("ieee80211-2024:clause:28.4.7.2",)),
+        ((20082845,), "11.22.12", "related",
+         "PDF p. 4726 prints §11.22.12 without an embedded link. The traffic filtering service named "
+         "there is specified in §11.21.12 on PDF p. 2752.",
+         ("ieee80211-2024:clause:11.21.12",)),
+        ((20123713,), "Figure 12-47a", "related",
+         "PDF p. 4735 prints Figure 12-47a without an embedded link. The prose and Figure 12-50 on PDF "
+         "p. 3061 identify the WIGTK KDE format named by the source.",
+         ("ieee80211-2024:figure:12-50",)),
+        ((20611717,), "6.3.129.3", "related",
+         "PDF p. 4857 prints §6.3.129.3 without an embedded link. Section 6.5.28.3 on PDF pp. 603–604 "
+         "describes the SME indication carrying the received EBCS information.",
+         ("ieee80211-2024:clause:6.5.28.3",)),
+        ((21864705,), "Table 9-143", "related",
+         "Annex C PDF p. 5155 names 802.11-2020 Table 9-143, which concerns URI/FQDN (2020 PDF p. "
+         "1043). The embedded link reaches 2024 Table 9-143 (PDF p. 965). The 2020 MIB on PDF p. 3677 "
+         "instead cites the matching 2020 Table 9-105 (PDF p. 978).",
+         ("ieee80211-2024:table:9-143", "ieee80211-2020:table:9-105")),
+        ((23017880,), "Table 9-376", "related",
+         "Annex C PDF p. 5490 names 802.11ax-2021 Table 9-376, which is absent there, and links to 2024 "
+         "Table 9-376 (PDF p. 1447). The amendment’s MIB names Table 9-322b (PDF p. 734), whose "
+         "Supported Channel Width Set appears on amendment PDF p. 185.",
+         ("ieee80211-2024:table:9-376", "ieee80211ax-2021:table:9-322b")),
+    ),
+    "ieee80211be-2024": (
+        ((553558,), "5.2.3.2", "related",
+         "The service primitive and address parameters in the amendment match 5.2.4.2 on p. 439 of the "
+         "2024 base standard.",
+         ("ieee80211-2024:clause:5.2.4.2",)),
+        ((1352877,), "10.47.9", "related",
+         "The parenthetical subject is a range of TWT parameters. The 2024 base standard covers this in "
+         "10.46.9 on p. 2364.",
+         ("ieee80211-2024:clause:10.46.9",)),
+        ((3112733, 3121282, 3124466), "9.4.2.248.3", "related",
+         "The 2024 base defines the HE PHY capabilities field in 9.4.2.247.3 on p. 1445. Clause "
+         "9.4.2.248 describes a different element.",
+         ("ieee80211-2024:clause:9.4.2.247.3",)),
+    ),
+    "ieee8021as-2020": (
+        ((614778,), "3.1.86", "related",
+         "802.1AS PDF p. 161 footnote 14 seeks the two-step Port definition. IEEE 1588-2019 PDF p. 24 "
+         "defines the two-step Instance at 3.1.86 and the two-step Port at 3.1.87. The ASdm-2024 "
+         "rewrite retains the printed 3.1.86 (PDF p. 82). The page node locates the unindexed "
+         "definition.",
+         ("ieee1588-2019:page:24",)),
+        ((837386,), "6.3.3.2", "corrigendum",
+         "802.1AS PDF p. 216 cites 802.11-2016 6.3.3.2, which concerns MLME-SCAN.request (PDF p. 266). "
+         "Published Cor 1 PDF p. 30 strikes the external citation, inserts local 6.4.3.2 and links to "
+         "the UScaledNs heading (base PDF p. 32).",
+         ("ieee8021as-2020:clause:6.4.3.2", "ieee8021as-2020-cor1-2021:clause:12.5.1.2")),
+        ((856367,), "6.3.3.2", "related",
+         "802.1AS PDF p. 221 uses 6.3.3.2 for MinDeltaFTM conversion. UScaledNs is defined locally at "
+         "6.4.3.2 (PDF p. 32). Cor 1 PDF p. 30 changes only the parallel 12.5.1.2 note. The ASdr-2024 "
+         "rewrite on PDF p. 101 retains 6.3.3.2 in 12.5.1.4.5.",
+         ("ieee8021as-2020:clause:6.4.3.2",)),
+    ),
+    "ieee8021q-2022": (
+        ((817396,), "5.3", "related",
+         "Figure 6-4 (PDF p. 169) gives conflicting clause and bibliography pointers. IEEE 802-2014 5.3 "
+         "(PDF p. 33) covers interconnection, and Q PDF p. 2159 assigns B6 to IEEE 802.1AB-2005. IEEE "
+         "802-2014 9.5.1 (PDF p. 51) defines the five-octet SNAP identifier shown in the figure. Clause "
+         "9.3 gives general OUI context.",
+         ("ieee802-2014:clause:9.5.1",)),
+        ((1883931,), "clause 12.24.4.1", "related",
+         "Rendered Figure 12-4 (PDF p. 466) labels the UAP managed object 12.24.4.1. The UAP table "
+         "entry is at 12.26.4.1 (PDF p. 472). The figure has no embedded destination.",
+         ("ieee8021q-2022:clause:12.26.4.1",)),
+        ((1884583,), "clause 12.24.4.2", "related",
+         "Rendered Figure 12-4 (PDF p. 466) labels the S-channel entry 12.24.4.2. The S-channel "
+         "interface table entry is at 12.26.4.2 (PDF p. 473). The figure has no embedded destination.",
+         ("ieee8021q-2022:clause:12.26.4.2",)),
+        ((1886798,), "clause 12.24.3", "related",
+         "Rendered Figure 12-4 (PDF p. 466) labels the VSI table entry 12.24.3. The VSI table entry is "
+         "at 12.26.3 (PDF p. 471). The figure has no embedded destination.",
+         ("ieee8021q-2022:clause:12.26.3",)),
+        ((1887908,), "clause 12.24.4.1", "related",
+         "Rendered Figure 12-5 (PDF p. 466) labels the UAP managed object 12.24.4.1. The UAP table "
+         "entry is at 12.26.4.1 (PDF p. 472). The figure has no embedded destination.",
+         ("ieee8021q-2022:clause:12.26.4.1",)),
+        ((1888478,), "clause 12.24.4.2", "related",
+         "Rendered Figure 12-5 (PDF p. 466) labels the S-channel entry 12.24.4.2. The S-channel "
+         "interface table entry is at 12.26.4.2 (PDF p. 473). The figure has no embedded destination.",
+         ("ieee8021q-2022:clause:12.26.4.2",)),
+        ((1889201,), "clause 12.24.5", "related",
+         "Rendered Figure 12-5 (PDF p. 466) labels the URP table entry 12.24.5. The matching URP entry "
+         "is specifically at 12.26.5.1 (PDF p. 474), within the edge relay management clause. The "
+         "figure has no embedded destination.",
+         ("ieee8021q-2022:clause:12.26.5.1",)),
+        ((1890363,), "clause 12.24.3", "related",
+         "Rendered Figure 12-5 (PDF p. 466) labels the VSI table entry 12.24.3. The VSI table entry is "
+         "at 12.26.3 (PDF p. 471). The figure has no embedded destination.",
+         ("ieee8021q-2022:clause:12.26.3",)),
+        ((6877110,), "Clause 9.3", "related",
+         "The YANG description on Q PDF p. 1780 gives 9.3 for the EtherType field. The same choice "
+         "cites IEEE 802-2014 and uses its imported EtherType type, whose declaration on Q PDF p. 1738 "
+         "cites 9.2. In IEEE 802-2014, 9.2 defines EtherTypes (PDF p. 46) and 9.3 covers OUI "
+         "identifiers (PDF p. 49).",
+         ("ieee802-2014:clause:9.2",)),
+        ((7365532,), "40.22", "related",
+         "EVB-B-9 (PDF p. 1908) prints 40.22 in its item text and gives 40.2 items a–d in its reference "
+         "column. Both embedded links land on the 40.2 EVB architecture heading at PDF p. 1583. The "
+         "indicated configuration actions are on PDF p. 1585.",
+         ("ieee8021q-2022:clause:40.2",)),
+        ((8108555,), "Table L-11", "related",
+         "The printed Table L-11 citation at PDF p. 2111 links to the nearby Figure L-11 at PDF p. "
+         "2111, which shows the buffer occupancy described in the paragraph.",
+         ("ieee8021q-2022:figure:L-11",)),
+    ),
+}
+
+
+# Reviewed references within one edition. Each source offset selects a
+# numbered heading, including its continuations. Apply only to the exact
+# extracted text pinned by IEEE_CITATIONS and the matching heading review.
+HEADING_CITATIONS = {
+    "ieee80211-2020": {
+        ("table", "24-4", 2): (5569091, 5569333, 5569844, 12949180),
+        ("table", "24-1", 1): (12905766,),
+        ("table", "24-2", 1): (12915366,),
+        ("table", "24-3", 1): (12920965, 12921139, 12921558),
+        ("table", "24-4", 1): (12924685,),
+        ("table", "24-5", 1): (12932517,),
+        ("table", "24-1", 2): (12936225,),
+        ("table", "24-2", 2): (12940612,),
+        ("table", "24-3", 2): (12941567, 12964503, 12980230),
+        ("table", "24-5", 2): (12959153,),
+        ("table", "24-1", 3): (12977993, 12978341, 12978398),
+        ("table", "24-1", 4): (12980959,),
+    },
+    "ieee80211-2024": {
+        ("clause", "8.3.5.17", 2): (18835658,),
+    },
+    "ieee80211be-2024": {
+        ("figure", "AH-1", 1): (4365668,),
+        ("figure", "AH-2", 1): (4370887,),
+        ("figure", "AH-3", 1): (4374906,),
+        ("figure", "AH-10", 1): (4395677,),
+        ("figure", "AH-11", 1): (4395740,),
+        ("figure", "AH-12", 1): (4395800,),
+        ("figure", "AH-13", 1): (4395872,),
+        ("figure", "AH-14", 1): (4399447,),
+        ("figure", "AH-15", 1): (4399508,),
+        ("figure", "AH-16", 1): (4399565,),
+        ("figure", "AH-17", 1): (4400120,),
+        ("figure", "AH-18", 1): (4405053, 4407162),
+        ("figure", "AH-20", 1): (4405348, 4408492),
+        ("figure", "AH-21", 1): (4405405, 4409592),
+        ("figure", "AH-22", 1): (4405552, 4409609),
+        ("figure", "AH-19", 1): (4407939,),
+        ("figure", "AH-23", 1): (4418069,),
+        ("figure", "AH-24", 1): (4422769,),
+        ("figure", "AH-26", 1): (4430755,),
+        ("figure", "AH-1", 2): (4442668,),
+        ("figure", "AH-4", 2): (4456840,),
+        ("figure", "AH-5", 2): (4462233,),
+        ("figure", "AH-6", 2): (4466325,),
+        ("figure", "AH-8", 2): (4473731,),
+        ("figure", "AH-9", 2): (4473747, 4475281),
+        ("figure", "AH-10", 2): (4480026, 4480849),
+        ("figure", "AH-11", 2): (4480043, 4481087),
+        ("figure", "AH-17", 2): (4500084,),
+        ("figure", "AH-18", 2): (4506202,),
+        ("figure", "AH-19", 2): (4509824,),
+        ("figure", "AH-20", 2): (4511948,),
+        ("figure", "AH-21", 2): (4514646,),
+        ("figure", "AH-22", 2): (4515642,),
+        ("figure", "AH-23", 2): (4518653, 4519084),
+        ("figure", "AH-24", 2): (4518667, 4519339),
+        ("figure", "AH-25", 2): (4518681,),
+        ("figure", "AH-26", 2): (4518695,),
+        ("figure", "AH-27", 2): (4518713,),
+        ("figure", "AH-28", 2): (4531884,),
+        ("figure", "AH-29", 2): (4533848,),
+    },
+    "ieee8021q-2022": {
+        ("table", "12-38", 1): (1991160,),
+        ("table", "12-39", 1): (1994712,),
+        ("table", "12-40", 1): (1996869,),
+        ("table", "12-41", 1): (1998705,),
+        ("table", "12-38", 2): (2003679,),
+        ("table", "12-39", 2): (2011493,),
+        ("table", "12-40", 2): (2014722,),
+        ("table", "12-41", 2): (2019088,),
+        ("table", "17-31", 2): (2758919,),
+    },
+}
+
+
+# Embedded PDF destinations that disagree with the surrounding prose.
+# Preserve both readings in outgoing queries and infer no incoming edge.
+HEADING_LINK_CONFLICTS = {
+    ("ieee80211-2024", 18835658): 1,
+}
+
+
 # A review applies to the exact PDF and its complete ordered set of ambiguous
 # headings. Changing even one heading or offset requires a fresh review.
 HEADING_REVIEWS = {
+    "ieee80211-2012": "3070b730f184244bc820d7e6f2337ab38a69c526f53f78b9675933415fa87c0f",
     "ieee80211-2020": "8977444f5574cd7a264b43d64b7ad481b59e12420010fc5e0fde11100d7666c7",
     "ieee80211-2024": "9fa1ec3d6ef060b14d14f995e9a482ef94fd4ddefaf7b9c5426594bcf6729903",
+    "ieee80211ax-2021": "ae158e216cab54e2f8f67ed6b1f188d78f4ab8f01500c2275c5a61c37213027c",
     "ieee80211be-2024": "b6e9aeeae6113118c42a3b4b277b363112c5d7040a39ec3373ab2d25ba552da6",
+    "ieee80211e-2005": "f7add5edb4f7c60a5d1122991be37d1a465b11971644e49c1b75cfb3e40e3f67",
+    "ieee8023-2022": "182eb2374943a87742278e853aeb9f12420a31982a93cb0e778d9bb5eef8ae8a",
     "ieee8021q-2022": "3fc3789abe7368642dd89852acb135529f0f3a45156f258696f527140bc02d09",
 }
 
@@ -22,11 +555,24 @@ HEADING_REVIEWS = {
 def heading_review(document_id, source_sha256, rows):
     """Classify a verified set of ambiguous candidates in source order."""
     snapshot = json.dumps([source_sha256, [tuple(row) for row in rows]]).encode()
-    if hashlib.sha256(snapshot).hexdigest() != HEADING_REVIEWS.get(document_id):
+    digest = hashlib.sha256(snapshot).hexdigest()
+    # In the automotive profile 36.3.13 is canonical on page 814. The
+    # remaining 60 spans match the standalone review in the same order.
+    automotive = (document_id == "ieee80211be-2024" and
+                  digest == "5d71a8d34b93a01ed69f6907fe831970df136bc1654e59aab5a6954ea478a4ae")
+    if not automotive and digest != HEADING_REVIEWS.get(document_id):
         return []
 
     def disposition(row):
         key = document_id, row["label"], row["pdf_page_start"]
+        if key == ("ieee80211-2012", "18", 1179):
+            return "prose"  # The line starts with the end of "Figure 10-18".
+        if key in {
+            ("ieee80211-2012", "11.5.9.3", 656),
+            ("ieee80211e-2005", "7.2.3.4", 182),
+            ("ieee80211e-2005", "9.9.2.1", 183),
+        }:
+            return "reference"  # Clause citations inside table cells.
         if key == ("ieee80211-2020", "E.2", 4126) and row["start_offset"] == 15642138:
             return "prose"  # The sentence immediately following the heading.
         if key == ("ieee80211be-2024", "4", 519):
@@ -94,11 +640,11 @@ def html_text(path):
     return [(1, "\n".join(parser.lines))], parser.labels
 
 
-BOOKMARK_PREFIXES = ("autosar-", "etsi-", "nxp-", "ts001-")
+BOOKMARK_PREFIXES = ("autosar-", "etsi-", "ieee", "nist-", "nxp-", "ts001-")
 
 
 def bookmark_lines(key, pages, bookmarks):
-    """Only accept a label on its bookmarked page, using the title to break ties."""
+    """Anchor labels on the publisher page, accounting for reviewed bookmark errors."""
     by_page = {page: text.splitlines() for page, text in pages}
     labels = {}
     for page, title in bookmarks:
@@ -113,6 +659,8 @@ def bookmark_lines(key, pages, bookmarks):
         hits = []
         for number, line in enumerate(by_page[page], 1):
             line = line.strip()
+            if key == "ieee8023-2018" and page == 613 and line == "Annex 4A\uf020":
+                line = "Annex 4A"
             if key.startswith("ts001-"):
                 line = re.sub(r"^\d+ +", "", line)
             hit = anchor.match(line)
@@ -122,7 +670,29 @@ def bookmark_lines(key, pages, bookmarks):
             hits = [(n, text) for n, text in hits if text and (caption.startswith(text) or text.startswith(caption))]
         if len(hits) == 1:
             labels[page, hits[0][0]] = (label, hits[0][1] if "??" in caption and hits[0][1] else caption)
+    if key == "ieee8021q-2018":
+        # The outline omits these definitions. Their numbers changed in 2022.
+        for page, number, term in ((87, "3.184", "Priority-tagged frame"), (93, "3.268", "traffic class")):
+            for line_no, line in enumerate(by_page.get(page, ()), 1):
+                if line.strip().startswith(f"{number} {term}:"):
+                    labels[page, line_no] = (number, term)
     return labels
+
+
+ISO_7498 = "iso-iec-7498-1-1994"
+ISO_7498_OCR_SHA256 = "f770d6c37e93ce050dccc0f2b61a784be34549c6660d695a5e09d80a64cf1a55"
+
+
+def iso_7498_pages(path, selection=None):
+    """Read the fixed, page-aligned transcription of the image-only ISO scan."""
+    sidecar = path.resolve().parent.parent.parent / "transcriptions/iso/isoiec7498-1-1994.txt"
+    data = sidecar.read_bytes()
+    if hashlib.sha256(data).hexdigest() != ISO_7498_OCR_SHA256:
+        raise ValueError(f"{sidecar}: transcription SHA-256 mismatch")
+    pages = data.decode("utf-8").split("\f")
+    if len(pages) != 69 or pages[-1]:
+        raise ValueError(f"{sidecar}: expected 68 form-feed-terminated pages")
+    return [(number, pages[number - 1]) for number in selection or range(1, 69)]
 
 
 def heading_lines(key, pages):
@@ -134,7 +704,11 @@ def heading_lines(key, pages):
             if "..." in line or ". . ." in line:
                 continue
             match = None
-            if key == "rfc768":
+            if key == ISO_7498 and page == 23:
+                # Only this definition was reviewed against the physical scan.
+                if line.startswith("5.8.1.9 segmenting:"):
+                    labels[page, number] = ("5.8.1.9", "segmenting")
+            elif key == "rfc768":
                 if number < len(lines) and line and re.fullmatch("-+", lines[number]):
                     labels[page, number] = (line.lower().replace(" ", "-"), line)
             elif key.startswith("rfc"):
@@ -158,6 +732,90 @@ def heading_lines(key, pages):
 
 
 EDITIONS = {
+    "8021Q-2014.pdf": (
+        "ieee8021q-2014", "IEEE Std 802.1Q-2014", "2014",
+        "b653d8e02e3a0a4dbd7f5fc41a18e7992371982e6fef86a3d2ab23d11560bbd9",
+    ),
+    "8021Q-2018.pdf": (
+        "ieee8021q-2018", "IEEE Std 802.1Q-2018", "2018",
+        "118efccf1a65b9ba15f832277c1926429c42d0f185d7a891fabc0de63e5352e0",
+    ),
+    "8023-2018.pdf": (
+        "ieee8023-2018", "IEEE Std 802.3-2018", "2018",
+        "ed02f6853ade4a5c5313dbce06087baf7c7ff8af6f41bdcf60e05ed1d45c5b02",
+    ),
+    "NIST.SP.800-56Ar3.pdf": (
+        "nist-sp-800-56a-r3", "NIST SP 800-56A Rev. 3", "3",
+        "6b315e3a91012981f9a88ad62c97ea7d4b170a7746e713f34dd29538ee46f403",
+    ),
+    "en_302571v020101p.pdf": (
+        "etsi-en-302571-v2.1.1", "ETSI EN 302 571 V2.1.1", "2.1.1",
+        "211170a5fdddd77e881fdf9a7102ef16cdf3230dd34472982dc1d150eb11fa44",
+    ),
+    "tr_10330001v020301p.pdf": (
+        "etsi-tr-103300-1-v2.3.1", "ETSI TR 103 300-1 V2.3.1", "2.3.1",
+        "632b8c9868c3025928ffb02468b147bb7c5b939cf8d7f4418b63fa8716105cf5",
+    ),
+    "ts_10330002v020301p.pdf": (
+        "etsi-ts-103300-2-v2.3.1", "ETSI TS 103 300-2 V2.3.1", "2.3.1",
+        "43502e4681676ec8c0eb9557eb61ba76d569c6ecf285c575c0e53a9e0e7cb8a4",
+    ),
+    "isoiec7498-1-1994.pdf": (
+        "iso-iec-7498-1-1994", "ISO/IEC 7498-1:1994 (corrected reprint)", "1994",
+        "ff34a61bd551bc20faef94e7bcacd8b809f72d2d9767839442e6da533724a739",
+    ),
+    "NIST.SP.800-56Ar2.pdf": (
+        "nist-sp-800-56a-r2", "NIST SP 800-56A Rev. 2 (withdrawn)", "2",
+        "d6f6a8d6a745b376e5cf4a9d800db7ee223cde7e38c24fa3820768a55d7a6f32",
+    ),
+    "1003.1-2004-xbd-chap08.html": (
+        "posix-1003.1-2004-ch08", "IEEE Std 1003.1-2004, Base Definitions, Chapter 8", "2004",
+        "c440ddd01fabf278deff50524f1f0692518093ad39919bff7c6ac17c16f7a020",
+    ),
+    "1588-2019.pdf": (
+        "ieee1588-2019", "IEEE Std 1588-2019", "2019",
+        "b38506c6bc8c6dc8cc792c6237893e9634ba9375cb09aa7f846fbc77cf62c36e",
+    ),
+    "1722-2025.pdf": (
+        "ieee1722-2025", "IEEE Std 1722-2025", "2025",
+        "cfe37669adb677ae89a122ad0a43d4d6847c9b22d05094729e43aa58ffb7567d",
+    ),
+    "802-2014.pdf": (
+        "ieee802-2014", "IEEE Std 802-2014", "2014",
+        "f10e86b96c951cc9f3bfefabde31f8c218b17e01c4ca8997b0981e3ac74db4d8",
+    ),
+    "80211bd-2022.pdf": (
+        "ieee80211bd-2022", "IEEE Std 802.11bd-2022", "2022",
+        "69b0ed86993147a31cf0ee95e818acafa8a06a880e1042d563926f8b97f2eb19",
+    ),
+    "8021AC-2016.pdf": (
+        "ieee8021ac-2016", "IEEE Std 802.1AC-2016", "2016",
+        "7347e0615f0cb23ce06e2b822a7faab57475093c6c02b407da4e9cb8987f0abd",
+    ),
+    "8021AE-2018.pdf": (
+        "ieee8021ae-2018", "IEEE Std 802.1AE-2018", "2018",
+        "ddf9517d95387c8c61dfa25a24112672c823618b5f5f150d6379e5a02a0692f5",
+    ),
+    "8021ASdm-2024.pdf": (
+        "ieee8021asdm-2024", "IEEE Std 802.1ASdm-2024", "2024",
+        "bb66a421fdff5cff6fdb0e3050884a9115045286f2390aef423ef616131d95df",
+    ),
+    "8021ASdr-2024.pdf": (
+        "ieee8021asdr-2024", "IEEE Std 802.1ASdr-2024", "2024",
+        "e8e49c1791b138944d3600eb6ffb163765b5f6197ceda0ad18205b43143e1064",
+    ),
+    "8021BA-2021.pdf": (
+        "ieee8021ba-2021", "IEEE Std 802.1BA-2021", "2021",
+        "7c3b311f478773b9060b70d1679dd82cd621edb1cb08d07deda23133a44edc94",
+    ),
+    "8023-2022.pdf": (
+        "ieee8023-2022", "IEEE Std 802.3-2022", "2022",
+        "f6da0f2cba098322f4719bc2ae5e91ea470dd55833b3368503ecd6fe877bebbb",
+    ),
+    "8023cg-2019.pdf": (
+        "ieee8023cg-2019", "IEEE Std 802.3cg-2019", "2019",
+        "8a824aff861fc964dc29cfd3152f3f2ffb240fc7133fd28a58aa40cd31d3b39a",
+    ),
     "AUTOSAR_CP_SWS_CANNetworkManagement-R24-11.pdf": (
         "autosar-cannm-r24-11", 'AUTOSAR CANNetworkManagement', "R24-11",
         "15aca3c465e5a299603bbef9d8b1cacb5cfa2b25e1d1344b72367dbc4d59ce5b",

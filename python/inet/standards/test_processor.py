@@ -14,6 +14,31 @@ except ImportError:
 
 
 class StandardsProcessorTest(unittest.TestCase):
+    def test_scanned_iso_requires_matching_page_aligned_transcription(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source/iso/isoiec7498-1-1994.pdf"
+            sidecar = root / "transcriptions/iso/isoiec7498-1-1994.txt"
+            sidecar.parent.mkdir(parents=True)
+            with self.assertRaises(FileNotFoundError):
+                processor.editions.iso_7498_pages(source)
+            sidecar.write_text("\f" * 22 + "5.8.1.9 segmenting: Example\n\n"
+                               "5.8.1.10 reassembling: Other text" + "\f" * 46)
+            with mock.patch.object(processor.editions, "ISO_7498_OCR_SHA256", corpus.sha256_file(sidecar)):
+                pages = processor.editions.iso_7498_pages(source, (6, 23))
+                self.assertEqual(pages[0], (6, ""))
+                labels = processor.editions.heading_lines(processor.editions.ISO_7498, pages)
+                self.assertEqual(labels, {(23, 1): ("5.8.1.9", "segmenting")})
+                sidecar.write_text("changed")
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
+                    processor.editions.iso_7498_pages(source)
+
+    def test_historical_bridge_terms_are_edition_specific(self):
+        pages = [(87, "3.184 Priority-tagged frame: Example\n3.185 Protection Segment: Other")]
+        self.assertEqual(processor.editions.bookmark_lines("ieee8021q-2018", pages, ()),
+                         {(87, 1): ("3.184", "Priority-tagged frame")})
+        self.assertFalse(processor.editions.bookmark_lines("ieee8021q-2022", pages, ()))
+
     def test_archive_requires_complete_local_coverage_and_original_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Iterable, Mapping
 
 try:
+    from . import editions
     from .model import (
         CrossReference,
         NodeKind,
@@ -25,6 +26,7 @@ try:
         StructureDiagnostic,
     )
 except ImportError:
+    import editions
     from model import (
         CrossReference,
         NodeKind,
@@ -92,7 +94,9 @@ ITU_OBJECT_LIST_RE = re.compile(
 ITU_RECOMMENDATION = r"(?:Rec(?:ommendation)?\.?\s+)?ITU-R\s+M\.\d+(?:-\d+)?"
 ITU_QUALIFIER_BEFORE_RE = re.compile(rf"({ITU_RECOMMENDATION}|COMSAR\.\S+(?:\s+\d+)?)\s*[,:(]?\s*(?:§+\s*)?$", re.IGNORECASE)
 ITU_QUALIFIER_AFTER_RE = re.compile(rf"^\s+(?:of|in)\s+({ITU_RECOMMENDATION})", re.IGNORECASE)
-FLEXRAY_CLAUSE_LABEL = r"(?:\d+(?:\.\d+)*|[A-Z](?:\.\d+)*)(?!\w|\.\d)"
+# Keep keywords case-insensitive, but require uppercase appendix letters so
+# prose such as "in this chapter a glitch" cannot create a link to Appendix A.
+FLEXRAY_CLAUSE_LABEL = r"(?:\d+|(?-i:[A-Z]))(?:\.\d+)*(?!\w|\.\d)"
 FLEXRAY_REFERENCE_OBJECT_LABEL = r"(?:[A-Z0-9]+-(?:[ \t]*\n[ \t]*)?)?\d+[A-Za-z]?(?!\w|\.\d|-\s*\d)"
 FLEXRAY_REFERENCE_PATTERNS = tuple(
     (re.compile(rf"\b(?P<kind>{kind})\s+(?P<label>{label})", re.IGNORECASE),
@@ -152,13 +156,13 @@ ETSI_FIGURE_RE = re.compile(rf"\bFigure\s+(?P<label>{ETSI_OBJECT_LABEL})", re.IG
 ETSI_EQUATION_RE = re.compile(r"\bEquation\s+(?P<label>\d+)\b", re.IGNORECASE)
 ETSI_BIBLIOGRAPHY_RE = re.compile(r"\[(?P<label>(?:i\.)?\d+)\]")
 ETSI_DESIGNATION = (
-    r"ETSI\s+(?P<family>EN|TS)\s+(?P<number>\d{3}\s+\d{3}(?:-\d+)*)"
+    r"ETSI\s+(?P<family>EN|TS|TR)\s+(?P<number>\d{3}\s+\d{3}(?:-\d+)*)"
     r"(?:\s+V(?P<version>\d+(?:\.\d+){2}))?"
 )
 ETSI_BIBLIOGRAPHY_TOKEN = r"\[(?P<bibliography>(?:i\.)?\d+)\]"
 ETSI_OBJECT_SERIES = (
-    r"(?:\s*[,]?\s*(?:and\s+)?(?:clauses?|subclauses?|tables?|figures?|annex(?:es)?)"
-    r"\s+[A-Z0-9][A-Z0-9.-]*)*"
+    r"(?:\s*[,]?\s*(?:and\s+)?(?:(?:clauses?|subclauses?|tables?|figures?|annex(?:es)?)"
+    r"\s+[A-Z0-9][A-Z0-9.-]*|\d+(?:\.\d+)+))*"
 )
 ETSI_QUALIFIER_BEFORE_RE = re.compile(
     rf"{ETSI_DESIGNATION}(?:\s+{ETSI_BIBLIOGRAPHY_TOKEN})?"
@@ -267,6 +271,8 @@ class _ReferenceCandidate:
     etsi_designation: tuple[str, str | None] | None = None
     flexray_citation: str | None = None
     range_implied: bool = False
+    qualified_document: str | None = None
+    undated: bool = False
 
 
 def _etsi_identity(designation: re.Match) -> tuple[str, str | None]:
@@ -851,6 +857,17 @@ def _reference_candidates(
                     )
                 )
 
+        # This list omits "clause" before 5.3.7. Its full printed context and
+        # target designation were checked in EN 303 797 V2.1.1, clause 5.1.
+        if (analysis.document.document_id == "etsi-en-303797-v2.1.1"
+                and _sha256(analysis.text) == "78763f0240c33069999283cc5aa2690e766313a5bdae1c8a3cc35f5ca60fe44d"
+                and node_span.start_offset <= 46567 < node_span.end_offset
+                and analysis.text[46567:46572] == "5.3.7"):
+            candidates.append(_ReferenceCandidate(
+                raw_text="5.3.7", target_kind=NodeKind.CLAUSE, target_label="5.3.7",
+                start=46567, end=46572, etsi_designation=("etsi-en-302571", None),
+            ))
+
         cue_pattern = ISO_CLAUSE_CITATION_RE if is_iso else CUE_REFERENCE_RE
         token_pattern = ISO_CLAUSE_TOKEN_RE if is_iso else CLAUSE_LABEL_RE
         if analysis.document.document_id == "anep-87-a-v2":
@@ -934,6 +951,19 @@ def _resolve_reference(
         "target_label": candidate.target_label,
         "range_implied": candidate.range_implied,
     }
+    if candidate.qualified_document:
+        target = catalog.get((candidate.qualified_document, candidate.target_kind, label_key))
+        if candidate.undated:
+            return CrossReference(
+                **common, status=ReferenceStatus.UNRESOLVED, candidate_target_ids=(target,) if target else (),
+                reason="undated IEEE citation requires confirmation of the applicable edition",
+            )
+        if target:
+            return CrossReference(**common, status=ReferenceStatus.RESOLVED, target_node_id=target)
+        return CrossReference(
+            **common, status=ReferenceStatus.UNRESOLVED,
+            reason=f"no canonical target in cited edition {candidate.qualified_document}",
+        )
     if candidate.etsi_designation is not None:
         designation, version = candidate.etsi_designation
         editions = etsi_editions.get(designation, {})
@@ -953,6 +983,11 @@ def _resolve_reference(
                 candidate_target_ids=targets,
                 reason="multiple indexed editions of the cited ETSI document",
             )
+        if targets and designation == "etsi-ts-103836-4-1" and version is None:
+            return CrossReference(
+                **common, status=ReferenceStatus.UNRESOLVED, candidate_target_ids=targets,
+                reason="undated GeoNetworking citation requires confirmation of the latest applicable release",
+            )
         if targets:
             return CrossReference(
                 **common, status=ReferenceStatus.RESOLVED, target_node_id=targets[0],
@@ -961,6 +996,14 @@ def _resolve_reference(
             **common, status=ReferenceStatus.UNRESOLVED,
             reason=f"cited ETSI edition or canonical target for {designation} is absent from the corpus",
         )
+    # PCTS panels a–c share their parent figure's single caption.
+    if (analysis.document.document_id == FLEXRAY_DOCUMENT_IDS["PCTS10"]
+            and candidate.target_kind == NodeKind.FIGURE and re.fullmatch(r"(17|19)[abc]", label_key)
+            and candidate.flexray_citation is None and candidate.unsafe_reason is None):
+        parent = catalog.get((analysis.document.document_id, NodeKind.FIGURE, label_key[:-1]))
+        if parent and (analysis.document.document_id, NodeKind.FIGURE, label_key) not in catalog:
+            common["target_label"] = label_key[:-1]
+            return CrossReference(**common, status=ReferenceStatus.RESOLVED, target_node_id=parent)
     if candidate.flexray_citation is not None:
         document_id = FLEXRAY_DOCUMENT_IDS[candidate.flexray_citation]
         target = catalog.get((document_id, candidate.target_kind, label_key)) if document_id else None
@@ -1032,8 +1075,54 @@ def _resolve_reference(
     )
 
 
+def _automotive_reference(analysis, node, candidate, qualifiers):
+    document = analysis.document.document_id
+    target = qualifiers.get(candidate.start)
+    if target:
+        # The PDF strikes the old number and underlines its replacement.
+        # Keep the entire printed span so the editorial change remains visible.
+        label = candidate.target_label
+        if document == "ieee8021as-2020-cor1-2021" and label == "6.3.3.26.4.3.2":
+            label = "6.4.3.2"
+        if document == "ieee80211be-2024" and label == "26.5.226.5.6":
+            label = "26.5.6"
+        return replace(candidate, qualified_document=target, target_label=label,
+                       undated=candidate.start in editions.IEEE_UNDATED.get(document, {}))
+    if document == "ieee80211-2024":
+        # The second citation repeats the BPSK label in the QPSK context.
+        if (candidate.target_label == "20.5.3.2.4.2" and node.label == "20.6.2.3.4"
+                and analysis.text[max(0, candidate.start - 32):candidate.start].endswith("QPSK described in ")):
+            return replace(candidate, unsafe_reason=(
+                "printed QPSK reference repeats the BPSK clause. Check 20.5.3.2.4.3 on PDF page 3529"
+            ))
+        return _ieee_reference(analysis, node, candidate)
+    # Restrict suffix recovery to the amendment's actual insertion series.
+    end = candidate.end
+    if ((document == "ieee80211be-2024" and candidate.target_kind == NodeKind.FIGURE
+         and candidate.target_label in {"9-1074a", "9-1074b"}
+         and re.match(r"[a-z]\b", analysis.text[end:end+2]))
+        or (document == "ieee8021cbdb-2021" and candidate.target_kind == NodeKind.CLAUSE
+            and analysis.text[end:end+8] == "a after ")):
+        suffix = analysis.text[end]
+        return replace(candidate, end=end + 1, raw_text=candidate.raw_text + suffix,
+                       target_label=candidate.target_label + suffix)
+    return candidate
+
+
+def _ieee_reference(analysis, node, candidate):
+    # Poppler joins the next word to these table numbers. Do not strip
+    # genuine amendment suffixes such as the f in the printed Table 9-28f.
+    if candidate.target_kind == NodeKind.TABLE and candidate.target_label[-1].isalpha() and re.match(
+        r"Table \d+-\d+(?:lists|for|with)\b", analysis.text[candidate.start:candidate.end + 6]
+    ):
+        return replace(candidate, end=candidate.end - 1, raw_text=candidate.raw_text[:-1],
+                       target_label=candidate.target_label[:-1])
+    return candidate
+
+
 def analyze_semantics(
     analyses: Mapping[str, StructureAnalysis],
+    *, target_only: Iterable[StructureAnalysis] = (), automotive_ieee: bool = False,
 ) -> tuple[dict[str, StructureAnalysis], dict[str, tuple[CrossReference, ...]]]:
     """Add definitions, resolve conservative references, and emit lint findings."""
 
@@ -1055,6 +1144,15 @@ def analyze_semantics(
             catalog[key] = node.node_id
             if node.kind != NodeKind.DEFINITION and not node.document_id.startswith(("flexray-", "itu-r-", "iso-", "anep-")):
                 global_targets[(node.kind, node.label.casefold())].append(node.node_id)
+    # Outline-only documents can supply explicitly cited objects without
+    # inferring outgoing references from their page text.
+    for analysis in target_only:
+        document_id = analysis.document.document_id
+        if document_id.startswith("etsi-"):
+            designation, revision = document_id.rsplit("-v", 1)
+            etsi_editions[designation][revision] = document_id
+        for node in analysis.nodes:
+            catalog[document_id, node.kind, node.label.casefold()] = node.node_id
     global_catalog = {
         key: tuple(sorted(node_ids)) for key, node_ids in global_targets.items()
     }
@@ -1063,6 +1161,12 @@ def analyze_semantics(
     for document_id, analysis in augmented.items():
         pages = _page_offsets(analysis)
         references = []
+        qualifiers = {}
+        if automotive_ieee and document_id in editions.IEEE_CITATIONS:
+            digest, groups = editions.IEEE_CITATIONS[document_id]
+            if _sha256(analysis.text) == digest:
+                qualifiers = {start: target for target, offsets in groups.items() for start in offsets}
+                qualifiers.update(editions.IEEE_UNDATED.get(document_id, {}))
         diagnostics = list(analysis.diagnostics)
         bibliography = {
             node.label: _etsi_identity(match)
@@ -1074,6 +1178,11 @@ def analyze_semantics(
             if node.kind in {NodeKind.DEFINITION, NodeKind.BIBLIOGRAPHY, NodeKind.EQUATION}:
                 continue
             for candidate in _reference_candidates(analysis, node, bibliography):
+                if automotive_ieee:
+                    candidate = _automotive_reference(analysis, node, candidate, qualifiers)
+                    if (candidate.start == node.source_spans[0].start_offset and node.kind == candidate.target_kind
+                            and node.label == candidate.target_label):
+                        continue
                 reference = _resolve_reference(
                     analysis,
                     node,
@@ -1083,7 +1192,6 @@ def analyze_semantics(
                     global_catalog,
                     etsi_editions,
                 )
-                references.append(reference)
                 if reference.status != ReferenceStatus.RESOLVED:
                     diagnostics.append(
                         StructureDiagnostic(
@@ -1102,6 +1210,7 @@ def analyze_semantics(
                             span=reference.source_span,
                         )
                     )
+                references.append(reference)
         references.sort(
             key=lambda reference: (
                 reference.source_span.start_offset,

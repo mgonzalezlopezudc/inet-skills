@@ -433,9 +433,9 @@ def _node_summary(connection: sqlite3.Connection, row: sqlite3.Row) -> dict:
     }
 
 
-def _read_spans(layout, summary: dict, context_characters: int = 0) -> tuple[str, list[dict]]:
-    text_path = layout.text(summary["document_id"])
-    canonical_text = text_path.read_text(encoding="utf-8")
+def _read_spans(layout, summary: dict, context_characters: int = 0, *, canonical_text=None) -> tuple[str, list[dict]]:
+    if canonical_text is None:
+        canonical_text = layout.text(summary["document_id"]).read_text(encoding="utf-8")
     parts = []
     context = []
     for span in summary["source_spans"]:
@@ -524,8 +524,26 @@ def reviewed_headings(connection, document_id):
     return rows
 
 
-def _get_heading(layout, rows, document_id, kind, label, occurrence, context_characters):
-    starts = [row for row in rows if row["disposition"] == "heading"]
+def _reviewed_definitions(connection, document_id, term):
+    review = editions.DEFINITION_REVIEWS.get((document_id, " ".join(term.split()).casefold()))
+    if not review:
+        return []
+    digest, label, entries = review
+    if not connection.execute(
+        "SELECT 1 FROM documents WHERE document_id = ? AND source_sha256 = ? AND extracted_pdf_pages_json IS NULL",
+        (document_id, digest),
+    ).fetchone():
+        return []
+    return [
+        dict(label=label, title=f"{label} (clause {clause})", disposition="definition", occurrence=n,
+             pdf_page_start=page, pdf_page_end=page, start_offset=start, end_offset=end,
+             text_sha256=sha, locator=f"{document_id}@{start}:{end}")
+        for n, (clause, page, start, end, sha) in enumerate(entries, 1)
+    ]
+
+
+def _get_reviewed(layout, rows, document_id, kind, label, occurrence, context_characters=0, *, canonical_text=None):
+    starts = [row for row in rows if row["disposition"] in ("heading", "definition")]
     if occurrence is None and len(starts) == 1:
         occurrence = 1
     if occurrence is None or not 1 <= occurrence <= len(starts):
@@ -541,12 +559,13 @@ def _get_heading(layout, rows, document_id, kind, label, occurrence, context_cha
         for row in selected
     ]
     result = {
-        "type": "reviewed-heading", "document_id": document_id, "kind": kind, "label": label,
+        "type": "reviewed-" + selected[0]["disposition"], "document_id": document_id,
+        "kind": kind, "label": selected[0]["label"],
         "title": selected[0]["title"], "occurrence": occurrence, "occurrence_count": len(starts),
         "page_start": spans[0]["pdf_page_start"], "page_end": spans[-1]["pdf_page_end"],
         "source_spans": spans,
     }
-    result["text"], context = _read_spans(layout, result, context_characters)
+    result["text"], context = _read_spans(layout, result, context_characters, canonical_text=canonical_text)
     if context:
         result["context"] = context
     return result
@@ -570,6 +589,25 @@ def get_node(
         raise ValueError("--occurrence requires a kind, label and --document")
     layout, connection = _connect(root)
     try:
+        if document_id and kind == "clause" and label and node_id is None:
+            # Qualified labels index both complete clauses, including same-page
+            # repetitions. Never silently choose the first printed occurrence.
+            choices = connection.execute(
+                """SELECT n.label, n.title, parent.title AS parent_title
+                   FROM nodes n LEFT JOIN nodes parent ON parent.node_id = n.parent_id
+                   WHERE n.document_id = ? AND n.kind = 'clause'
+                   AND n.label IN (?, ?) ORDER BY n.label""",
+                (document_id, label + "#1", label + "#2"),
+            ).fetchall()
+            if len(choices) == 2:
+                if occurrence not in (1, 2):
+                    options = ", ".join(
+                        f"--occurrence {i} ({row['parent_title']} / {row['title']})"
+                        for i, row in enumerate(choices, 1)
+                    )
+                    raise StandardsIndexError(f"{document_id} clause {label}: choose {options}")
+                label = choices[occurrence - 1]["label"]
+                occurrence = None
         try:
             row = _select_node_row(
                 connection, kind=kind, label=label, document_id=document_id, node_id=node_id
@@ -577,15 +615,20 @@ def get_node(
         except UnknownNode:
             if node_id is not None or not document_id:
                 raise
-            rows = [r for r in reviewed_headings(connection, document_id)
-                    if r["kind"] == kind and r["label"] == label]
+            if kind == "definition":
+                rows = _reviewed_definitions(connection, document_id, label)
+            else:
+                rows = [r for r in reviewed_headings(connection, document_id)
+                        if r["kind"] == kind and r["label"] == label]
             if not rows:
                 raise
             if include_children or include_ancestors:
-                raise StandardsIndexError("reviewed headings have no canonical hierarchy")
-            return _get_heading(layout, rows, document_id, kind, label, occurrence, context_characters)
-        if occurrence is not None:
-            raise ValueError("--occurrence applies only to reviewed headings")
+                raise StandardsIndexError("reviewed entries have no canonical hierarchy")
+            return _get_reviewed(layout, rows, document_id, kind, label, occurrence, context_characters)
+        if occurrence is not None and not (
+            occurrence == 1 and document_id == "ieee80211-2024" and kind == "clause" and label == "B.4.14"
+        ):
+            raise ValueError("--occurrence applies only to reviewed headings or repeated definitions and clauses")
         summary = _node_summary(connection, row)
         summary["text"], context = _read_spans(
             layout, summary, context_characters=context_characters
@@ -742,15 +785,45 @@ def search(
         connection.close()
 
 
+def _citation_review(connection, row, text):
+    """Keep reading aids separate from the destination printed by the publisher."""
+    doc = row["source_document_id"]
+    for offsets, printed, verdict, note, passages in editions.CITATION_REVIEWS.get(doc, ()):
+        if row["start_offset"] not in offsets or row["raw_text"] != printed:
+            continue
+        if not connection.execute(
+            "SELECT 1 FROM documents WHERE document_id = ? AND source_sha256 = ? AND extracted_pdf_pages_json IS NULL",
+            (doc, editions.REVIEW_PDFS[doc]),
+        ).fetchone() or hashlib.sha256(text.encode("utf-8")).hexdigest() != editions.REVIEW_TEXTS[doc]:
+            return None
+        available = []
+        missing = []
+        for node_id in passages:
+            target_doc, _, _ = parse_node_id(node_id)
+            node = connection.execute(
+                """SELECT n.* FROM nodes n JOIN documents d USING(document_id)
+                   WHERE n.node_id = ? AND d.source_sha256 = ? AND d.extracted_pdf_pages_json IS NULL""",
+                (node_id, editions.REVIEW_PDFS[target_doc]),
+            ).fetchone()
+            if node is None:
+                missing.append(node_id)
+            else:
+                available.append(_node_summary(connection, node))
+        return {"verdict": verdict, "note": note, "passages": available, "unavailable": missing}
+    return None
+
+
 def _reference_summary(
     layout: corpus.CorpusLayout,
     connection: sqlite3.Connection,
     row: sqlite3.Row,
+    *, canonical_text=None,
 ) -> dict:
     locator = (
         f"{row['source_document_id']}@{row['start_offset']}:{row['end_offset']}"
     )
-    canonical_text = layout.text(row["source_document_id"]).read_text(encoding="utf-8")
+    if canonical_text is None:
+        canonical_text = layout.text(row["source_document_id"]).read_text(encoding="utf-8")
     source_text = canonical_text[row["start_offset"] : row["end_offset"]]
     if hashlib.sha256(source_text.encode("utf-8")).hexdigest() != row["text_sha256"]:
         raise StandardsIndexError(
@@ -777,8 +850,10 @@ def _reference_summary(
                 f"broken reference target link to {row['target_node_id']}"
             )
         target = _node_summary(connection, target_row)
+    review = _citation_review(connection, row, canonical_text) if row["status"] == "unresolved" else None
     return {
         "reference_id": row["reference_id"],
+        **({"citation_review": review} if review else {}),
         "source_node_id": row["source_node_id"],
         "source": _node_summary(connection, source_row),
         "raw_text": row["raw_text"],
@@ -802,6 +877,136 @@ def _reference_summary(
     }
 
 
+# Reviewed external qualifiers, grouped by the source and destination index.
+# The same label can refer to unrelated objects in other standards. Require
+# the exact source node and offset as well as both complete edition hashes.
+_ARCHIVE_LINKS = {
+    ("etsi", "ieee"): (
+        (27907, "etsi-en-303797-v2.1.1:clause:4.2", "ieee80211-2020:clause:E.2.4"),
+        (36393, "etsi-en-303797-v2.1.1:clause:4.3.5", "ieee80211bd-2022:table:32-6"),
+        (36405, "etsi-en-303797-v2.1.1:clause:4.3.5", "ieee80211bd-2022:table:32-8"),
+        (36421, "etsi-en-303797-v2.1.1:clause:4.3.5", "ieee80211bd-2022:table:32-20"),
+    ),
+    ("ieee", "nist"): (
+        (10257135, "ieee80211-2020:clause:12.11.2.3.3", "nist-sp-800-56a-r2:clause:5.6.2.3"),
+        (10264925, "ieee80211-2020:clause:12.11.2.3.5", "nist-sp-800-56a-r2:clause:5.6.2.3"),
+        (10272936, "ieee80211-2020:clause:12.11.2.4.5", "nist-sp-800-56a-r2:clause:5.6.2.3"),
+        (13103640, "ieee80211-2024:clause:12.11.2.3.3", "nist-sp-800-56a-r2:clause:5.6.2.3"),
+        (13111969, "ieee80211-2024:clause:12.11.2.3.5", "nist-sp-800-56a-r2:clause:5.6.2.3"),
+        (13120937, "ieee80211-2024:clause:12.11.2.4.5", "nist-sp-800-56a-r2:clause:5.6.2.3"),
+        (13167356, "ieee80211-2024:clause:12.13.3.2", "nist-sp-800-56a-r2:clause:5.6.2.3"),
+        (1879528, "ieee80211be-2024:clause:12.11.2.3.3", "nist-sp-800-56a-r2:clause:5.6.2.3"),
+        (1888443, "ieee80211be-2024:clause:12.11.2.3.5", "nist-sp-800-56a-r2:clause:5.6.2.3"),
+        (1893644, "ieee80211be-2024:clause:12.11.2.4.3", "nist-sp-800-56a-r2:clause:5.6.2.3"),
+        (1898104, "ieee80211be-2024:clause:12.11.2.4.5", "nist-sp-800-56a-r2:clause:5.6.2.3"),
+    ),
+    ("ieee", "opengroup"): (
+        (4102987, "ieee80211-2016:figure:9-430", "posix-1003.1-2004-ch08:clause:8.3"),
+        (4901238, "ieee80211-2020:figure:9-474", "posix-1003.1-2004-ch08:clause:8.3"),
+        (5223473, "ieee80211-2024:figure:9-555", "posix-1003.1-2004-ch08:clause:8.3"),
+    ),
+    ("ieee", "iso"): (
+        (924328, "ieee80211-2016:clause:3.2", "iso-iec-7498-1-1994:clause:5.8.1.9"),
+        (1124090, "ieee80211-2020:clause:3.2", "iso-iec-7498-1-1994:clause:5.8.1.9"),
+    ),
+}
+_ARCHIVE_DIGESTS = {
+    "etsi-en-303797-v2.1.1": "7bf0c40e722dc74555f3c1067150b9e68a904269c40bfa13dc24076acb0ec0a1",
+    **{key: digest for key, _, _, digest in editions.EDITIONS.values()},
+    **editions.REVIEW_PDFS,
+}
+
+
+def _archive_references(layout, connection, node_id, incoming):
+    result = []
+    for (source_index, target_index), links in _ARCHIVE_LINKS.items():
+        local, peer = (target_index, source_index) if incoming else (source_index, target_index)
+        if layout.root.name != local:
+            continue
+        matches = [link for link in links if link[2 if incoming else 1] == node_id]
+        sibling = layout.root.parent / peer
+        if not matches or not (sibling / "corpus.json").is_file():
+            continue
+        other_layout, other = _connect(sibling)
+        try:
+            src_layout, src, dst = (other_layout, other, connection) if incoming else (layout, connection, other)
+            for offset, source, target in matches:
+                document, kind, label = parse_node_id(target)
+                row = src.execute(
+                    """SELECT r.* FROM cross_references r JOIN documents d ON d.document_id = r.source_document_id
+                       WHERE source_node_id = ? AND start_offset = ? AND target_kind = ? AND target_label = ?
+                       AND status = 'unresolved' AND d.source_sha256 = ? AND d.extracted_pdf_pages_json IS NULL""",
+                    (source, offset, kind.value, label, _ARCHIVE_DIGESTS[parse_node_id(source)[0]]),
+                ).fetchone()
+                destination = dst.execute(
+                    """SELECT n.* FROM nodes n JOIN documents d USING(document_id)
+                       WHERE node_id = ? AND d.source_sha256 = ? AND d.extracted_pdf_pages_json IS NULL""",
+                    (target, _ARCHIVE_DIGESTS[document]),
+                ).fetchone()
+                if row and destination:
+                    entry = _reference_summary(src_layout, src, row)
+                    entry.update(status="resolved", target_node_id=target, target=_node_summary(dst, destination),
+                                 reason=None, candidate_target_ids=[], source_index=source_index, target_index=target_index)
+                    result.append(entry)
+        finally:
+            other.close()
+    return result
+
+
+def _heading_links(layout, connection, document, *, rows=None, selector=None):
+    """Match reviewed source offsets in either direction without inventing node IDs."""
+    groups = editions.HEADING_CITATIONS.get(document, {})
+    if selector is None:
+        starts = {row["start_offset"] for row in rows if row["status"] == "unresolved"}
+        if not any(starts.intersection(offsets) for offsets in groups.values()):
+            return None, {}
+    headings = reviewed_headings(connection, document)
+    if selector is not None:
+        kind, label, occurrence = selector
+        headings = [h for h in headings if h["kind"] == kind and h["label"] == label]
+    if not headings:
+        return None, {}
+    text = layout.text(document).read_text(encoding="utf-8")
+    if groups and hashlib.sha256(text.encode("utf-8")).hexdigest() != editions.IEEE_CITATIONS[document][0]:
+        return None, {}
+
+    def target(kind, label, number):
+        matches = [h for h in headings if h["kind"] == kind and h["label"] == label]
+        return _get_reviewed(layout, matches, document, kind, label, number, canonical_text=text)
+
+    selected = None
+    if selector is not None:
+        selected = target(kind, label, occurrence)
+        rows = connection.execute(
+            """SELECT * FROM cross_references WHERE source_document_id = ? AND target_kind = ?
+               AND target_label = ? AND status = 'unresolved' ORDER BY start_offset, reference_id""",
+            (document, kind, label),
+        )
+    choices = {(k, l, start): n for (k, l, n), offsets in groups.items() for start in offsets}
+    links = {}
+    for row in rows:
+        kind, label, start = row["target_kind"], row["target_label"], row["start_offset"]
+        number = choices.get((kind, label, start))
+        if number is None or row["status"] != "unresolved":
+            continue
+        pdf_number = editions.HEADING_LINK_CONFLICTS.get((document, start))
+        if selected and (number != selected["occurrence"] or pdf_number):
+            continue
+        entry = _reference_summary(layout, connection, row, canonical_text=text)
+        heading = selected or target(kind, label, number)
+        if pdf_number:
+            linked = target(kind, label, pdf_number)
+            entry["heading_candidates"] = {"prose": heading, "pdf_link": linked}
+            entry["reason"] = (
+                f"Prose suggests --occurrence {number} (PDF p. {heading['page_start']}, {heading['title']}). "
+                f"PDF link points to --occurrence {pdf_number} (PDF p. {linked['page_start']}, {linked['title']})."
+            )
+        else:
+            entry.update(status="reviewed-heading", target=heading, reason=None, candidate_target_ids=[])
+        links[row["reference_id"]] = entry
+    return selected, links
+
+
 def _reference_result(
     root: Path,
     *,
@@ -811,11 +1016,21 @@ def _reference_result(
     document_id: str | None,
     node_id: str | None,
     limit: int,
+    occurrence: int | None = None,
 ) -> dict:
     if limit <= 0:
         raise ValueError("limit must be positive")
+    if occurrence is not None and (not document_id or node_id or not kind or not label):
+        raise ValueError("--occurrence requires a kind, label and --document")
     layout, connection = _connect(root)
     try:
+        if incoming and document_id and not node_id:
+            heading, links = _heading_links(layout, connection, document_id, selector=(kind, label, occurrence))
+            if heading:
+                return {"node": heading, "direction": "incoming", "total": len(links), "limit": limit,
+                        "references": list(links.values())[:limit]}
+        if occurrence is not None:
+            raise ValueError("--occurrence requires a reviewed repeated reference target")
         node_row = _select_node_row(
             connection,
             kind=kind,
@@ -833,14 +1048,26 @@ def _reference_result(
             "ORDER BY source_document_id, start_offset, reference_id LIMIT ?",
             (node_row["node_id"], limit),
         ).fetchall()
+        links = _archive_references(layout, connection, node_row["node_id"], incoming)
+        # Incoming sibling links precede local results. Outgoing links
+        # replace existing local rows and retain their original ordering.
+        by_id = {entry["reference_id"]: entry for entry in links}
+        if not incoming:
+            _, reviewed = _heading_links(layout, connection, node_row["document_id"], rows=rows)
+            by_id.update(reviewed)
+        results = links if incoming else []
+        if incoming:
+            total += len(links)
+        for row in rows:
+            if len(results) >= limit:
+                break
+            results.append(by_id.get(row["reference_id"]) or _reference_summary(layout, connection, row))
         return {
             "node": _node_summary(connection, node_row),
             "direction": "incoming" if incoming else "outgoing",
             "total": total,
             "limit": limit,
-            "references": [
-                _reference_summary(layout, connection, row) for row in rows
-            ],
+            "references": results[:limit],
         }
     finally:
         connection.close()
@@ -876,12 +1103,14 @@ def referenced_by(
     document_id: str | None = None,
     node_id: str | None = None,
     limit: int = 100,
+    occurrence: int | None = None,
 ) -> dict:
-    """Return derived incoming edges from references resolved to one node."""
+    """Return incoming edges to a canonical node or a reviewed heading."""
 
     return _reference_result(
         root,
         incoming=True,
+        occurrence=occurrence,
         kind=kind,
         label=label,
         document_id=document_id,
@@ -895,7 +1124,10 @@ def define(
     term: str,
     *,
     document_id: str | None = None,
+    occurrence: int | None = None,
 ) -> dict:
+    if occurrence is not None and not document_id:
+        raise ValueError("--occurrence requires --document")
     normalized = " ".join(term.split())
     if not normalized:
         raise ValueError("definition term must not be empty")
@@ -908,8 +1140,13 @@ def define(
             parameters.append(document_id)
         rows = connection.execute(sql, parameters).fetchall()
         if not rows:
+            reviewed = _reviewed_definitions(connection, document_id, normalized)
+            if reviewed:
+                return _get_reviewed(layout, reviewed, document_id, "definition", normalized, occurrence)
             suffix = f" in {document_id}" if document_id else ""
             raise StandardsIndexError(f"unknown standards definition: {normalized}{suffix}")
+        if occurrence is not None:
+            raise ValueError("--occurrence requires a repeated definition")
         if len(rows) > 1:
             documents = ", ".join(sorted(row["document_id"] for row in rows))
             raise StandardsIndexError(

@@ -141,6 +141,17 @@ class FlexRayStandardsTest(unittest.TestCase):
         self.assertEqual(refs["Chapter 8"].target_node_id, f"{EPL}:clause:8")
         self.assertIn("for [EPLAN10]", refs["chapter 3"].reason)
 
+    def test_conformance_panel_keeps_its_letter_and_links_to_the_parent(self):
+        analysis = analyze(
+            CONFORMANCE, "1 Introduction ........ 2\n",
+            "1 Introduction\nSee Figure 17b and Figure 19d.\n"
+            "    Figure 17: First stimulus\n    Figure 19: Other stimulus\n",
+        )
+        _, refs = semantics.analyze_semantics({CONFORMANCE: analysis})
+        self.assertEqual([(ref.raw_text, ref.target_node_id) for ref in refs[CONFORMANCE]], [
+            ("Figure 17b", f"{CONFORMANCE}:figure:17"), ("Figure 19d", None),
+        ])
+
     def test_numeric_conformance_captions_and_their_references(self):
         analysis = analyze(
             CONFORMANCE,
@@ -298,6 +309,19 @@ class FlexRayStandardsTest(unittest.TestCase):
                 root, kind="clause", label="9.3.3.2", document_id=PROTOCOL,
             )["references"]
             self.assertEqual(incoming["reference_id"], resolved["reference_id"])
+
+    def test_indefinite_article_is_not_an_appendix_reference(self):
+        protocol = analyze(
+            PROTOCOL,
+            "Chapter 3 Sampling ........ 2\nAppendix A Parameters ........ 3\n",
+            "Chapter 3\nSampling\nIn this chapter a glitch is defined. See appendix A.\n",
+            "Appendix A\nParameters\n",
+        )
+        _, refs = semantics.analyze_semantics({PROTOCOL: protocol})
+        self.assertEqual(
+            [(ref.raw_text, ref.target_node_id) for ref in refs[PROTOCOL]],
+            [("appendix A", f"{PROTOCOL}:clause:A")],
+        )
 
     def test_numeric_flexray_clauses_do_not_create_candidates_for_ieee(self):
         ieee = analyze("ieee80211-2016", "", "1. Example\nSee Clause 5.2.\n")

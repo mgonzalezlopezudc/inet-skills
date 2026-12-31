@@ -56,6 +56,71 @@ class StandardsSemanticsTest(unittest.TestCase):
         )
         return structure.analyze_structure(self.document(), [(1, text)])
 
+    def test_etsi_qualifiers_cover_tr_and_bare_list_member(self):
+        before = ("ETSI EN 302 571 [5], clause 5.3.2, clause 5.3.3, "
+                  "clause 5.3.4, 5.3.7 and\n")
+        match = semantics.ETSI_QUALIFIER_BEFORE_RE.search(before)
+        self.assertIsNotNone(match)
+        self.assertEqual(("etsi-en-302571", None), semantics._etsi_identity(match))
+        match = semantics.ETSI_QUALIFIER_AFTER_RE.match(
+            " of ETSI\n TR 103 300-1 [i.1]"
+        )
+        self.assertIsNotNone(match)
+        self.assertEqual(("etsi-tr-103300-1", None), semantics._etsi_identity(match))
+
+    def test_undated_etsi_reference_rejects_multiple_editions(self):
+        analysis = self.base_analysis()
+        source = next(n for n in analysis.nodes if n.kind == model.NodeKind.CLAUSE)
+        start = analysis.text.index("31.2.3")
+        candidate = semantics._ReferenceCandidate(
+            raw_text="clause 5.3.8", target_kind=model.NodeKind.CLAUSE,
+            target_label="5.3.8", start=start, end=start + len("31.2.3"),
+            etsi_designation=("etsi-en-302571", None),
+        )
+        target = "etsi-en-302571-v2.1.1:clause:5.3.8"
+        catalog = {("etsi-en-302571-v2.1.1", model.NodeKind.CLAUSE, "5.3.8"): target}
+        pages = semantics._page_offsets(analysis)
+        ref = semantics._resolve_reference(analysis, source, candidate, pages, catalog, {}, {
+            "etsi-en-302571": {"2.1.1": "etsi-en-302571-v2.1.1"},
+        })
+        self.assertEqual(target, ref.target_node_id)
+        ref = semantics._resolve_reference(analysis, source, candidate, pages, catalog, {}, {
+            "etsi-en-302571": {"2.1.1": "etsi-en-302571-v2.1.1",
+                               "3.1.1": "etsi-en-302571-v3.1.1"},
+        })
+        self.assertNotEqual(model.ReferenceStatus.RESOLVED, ref.status)
+        self.assertIsNone(ref.target_node_id)
+
+    def test_two_letter_figure_suffix_and_caption_are_distinct(self):
+        doc = replace(self.document("ieee80211be-2024", amendment=True), pdf_page_count=246)
+        analysis = structure.analyze_structure(doc, [(p, "") for p in range(1, 246)] + [(246,
+            "9.4 Elements\nSee Figure 9-1074aa.\n    Figure 9-1074aa—Profile\n"
+            "              element format\n\nSee Figure 9-1074aa again.\n"
+        )], automotive_ieee=True)
+        figure = next(node for node in analysis.nodes if node.kind == model.NodeKind.FIGURE)
+        self.assertEqual(figure.title, "Profile element format")
+        _, refs = semantics.analyze_semantics({doc.document_id: analysis}, automotive_ieee=True)
+        self.assertEqual(len(refs[doc.document_id]), 2)
+        for ref in refs[doc.document_id]:
+            self.assertEqual(ref.raw_text, "Figure 9-1074aa")
+            self.assertEqual(ref.target_node_id, "ieee80211be-2024:figure:9-1074aa")
+            self.assertEqual(ref.source_node_id, "ieee80211be-2024:clause:9.4")
+
+    def test_repeated_bpsk_citation_remains_unresolved_for_qpsk(self):
+        doc = self.document()
+        text = (
+            "20.5.3.2.4.2 Binary modulation\n"
+            "20.6.2.3.4 Modulation\n"
+            "Use BPSK described in 20.5.3.2.4.2 and QPSK described in 20.5.3.2.4.2.\n"
+        )
+        analysis = structure.analyze_structure(doc, [(1, text)])
+        _, refs = semantics.analyze_semantics({doc.document_id: analysis}, automotive_ieee=True)
+        first, second = refs[doc.document_id]
+        self.assertEqual(first.target_node_id, "ieee80211-2024:clause:20.5.3.2.4.2")
+        self.assertEqual(second.raw_text, first.raw_text)
+        self.assertIsNone(second.target_node_id)
+        self.assertIn("20.5.3.2.4.3", second.reason)
+
     def test_definitions_are_exact_nodes_under_the_definition_clause(self):
         analyses, _ = semantics.analyze_semantics(
             {"ieee80211-2024": self.base_analysis()}

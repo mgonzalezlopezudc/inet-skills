@@ -70,6 +70,26 @@ class EtsiStandardsTest(unittest.TestCase):
         section = nodes["clause", "4.1"].source_spans[0]
         self.assertIn("Use Equation 7", analysis.text[section.start_offset:section.end_offset])
 
+    def test_outline_targets_do_not_infer_outgoing_edges_or_choose_a_release(self):
+        source = analyze(GEONET, "4           Access\nSee ETSI TS 103 836-4-1, clause 6.\n")
+        targets = [
+            analyze(f"etsi-ts-103836-4-1-v{version}", "6           Address\nSee clause 6.\n")
+            for version in ("2.1.1", "2.2.1")
+        ]
+        _, refs = semantics.analyze_semantics({GEONET: source}, target_only=targets)
+        self.assertEqual(set(refs), {GEONET})
+        ref, = refs[GEONET]
+        self.assertEqual(ref.status.value, "ambiguous")
+        self.assertIsNone(ref.target_node_id)
+        self.assertEqual(ref.candidate_target_ids, tuple(
+            f"{target.document.document_id}:clause:6" for target in targets
+        ))
+
+        _, single = semantics.analyze_semantics({GEONET: source}, target_only=targets[:1])
+        candidate, = single[GEONET]
+        self.assertEqual(candidate.status.value, "unresolved")
+        self.assertEqual(candidate.candidate_target_ids, (ref.candidate_target_ids[0],))
+
     def test_references_respect_document_qualifiers_and_editions(self):
         access = analyze(ACCESS, "4           Access\n4.5         Framing\n4.6         Timing\n")
         other_edition = analyze(

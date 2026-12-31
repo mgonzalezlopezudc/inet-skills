@@ -90,7 +90,7 @@ def create_parser() -> argparse.ArgumentParser:
     get_parser.add_argument("--document")
     get_parser.add_argument(
         "--occurrence", type=int, metavar="N",
-        help="select the Nth reviewed heading in source order (starts at 1, requires --document)",
+        help="select an occurrence in source order (starts at 1, requires --document)",
     )
     get_parser.add_argument("--children", action="store_true")
     get_parser.add_argument("--ancestors", action="store_true")
@@ -121,6 +121,9 @@ def create_parser() -> argparse.ArgumentParser:
             "label", nargs="?", help="exact label after a node kind"
         )
         reference_parser.add_argument("--document")
+        if command == "referenced-by":
+            reference_parser.add_argument("--occurrence", type=int, metavar="N",
+                                           help="select a reviewed heading in source order")
         reference_parser.add_argument("-n", "--limit", type=int, default=100)
         reference_parser.add_argument("--json", action="store_true")
 
@@ -130,6 +133,8 @@ def create_parser() -> argparse.ArgumentParser:
     add_common_options(define_parser)
     define_parser.add_argument("term")
     define_parser.add_argument("--document")
+    define_parser.add_argument("--occurrence", type=int, metavar="N",
+                               help="select a repeated definition in source order (starts at 1, requires --document)")
     define_parser.add_argument("--json", action="store_true")
     return parser
 
@@ -194,9 +199,9 @@ def print_search_results(rows: list[dict]) -> None:
 def print_get_result(item: dict) -> None:
     if item.get("type") == "source-span":
         print(f"{item['locator']}")
-    elif item.get("type") == "reviewed-heading":
+    elif item.get("type") in ("reviewed-heading", "reviewed-definition"):
         print(f"{item['document_id']} {item['kind']} {item['label']}  "
-              f"reviewed heading {item['occurrence']} of {item['occurrence_count']}")
+              f"{item['type'].replace('-', ' ')} {item['occurrence']} of {item['occurrence_count']}")
         for span in item["source_spans"]:
             print(f"  {span['disposition']} p{span['pdf_page_start']}  {span['locator']}")
     else:
@@ -205,7 +210,7 @@ def print_get_result(item: dict) -> None:
             print(f"  source: {span['locator']} pp{span['pdf_page_start']}-{span['pdf_page_end']}")
     print()
     print(item["text"].rstrip())
-    if item.get("type") == "reviewed-heading":
+    if item.get("type") in ("reviewed-heading", "reviewed-definition"):
         for context in item.get("context", []):
             print(f"\n{context['locator']}\n  before: {context['before']}\n  after: {context['after']}")
 
@@ -227,20 +232,32 @@ def print_lint_result(result: dict) -> None:
             print(f"  reviewed: {review['disposition']}{selector}  {review['locator']}")
 
 
+def _reference_name(node):
+    if node.get("node_id"):
+        return node["node_id"]
+    return (f"{node['document_id']} {node['kind']} {node['label']} "
+            f"--occurrence {node['occurrence']} (PDF p. {node['page_start']})")
+
+
 def print_reference_result(result: dict) -> None:
     print(
-        f"{result['direction']} references for {result['node']['node_id']}: "
+        f"{result['direction']} references for {_reference_name(result['node'])}: "
         f"total={result['total']} returned={len(result['references'])}"
     )
     for reference in result["references"]:
-        target = reference["target_node_id"] or (
-            f"{reference['target_kind']} {reference['target_label']}"
-        )
+        target = (_reference_name(reference["target"]) if reference.get("target")
+                  else f"{reference['target_kind']} {reference['target_label']}")
         reason = f" ({reference['reason']})" if reference["reason"] else ""
         print(
             f"{reference['status']:10} {reference['raw_text']!r} -> {target} "
             f"at {reference['source_span']['locator']}{reason}"
         )
+        if review := reference.get("citation_review"):
+            print(f"  {review['verdict']}  {review['note']}")
+            for passage in review["passages"]:
+                print(f"  See {passage['node_id']} (PDF p. {passage['page_start']})")
+            for node_id in review["unavailable"]:
+                print(f"  Unavailable in this index  {node_id}")
 
 
 def _get_arguments(args: argparse.Namespace) -> dict:
@@ -366,13 +383,17 @@ def main(argv=None) -> int:
             result = processor.refs(**_reference_arguments(args))
             print_json_or(result, args.json, print_reference_result)
         elif args.command == "referenced-by":
-            result = processor.referenced_by(**_reference_arguments(args))
+            result = processor.referenced_by(
+                **_reference_arguments(args),
+                **({"occurrence": args.occurrence} if args.occurrence is not None else {}),
+            )
             print_json_or(result, args.json, print_reference_result)
         elif args.command == "define":
             result = processor.define(
                 output_dir=Path(args.output),
                 term=args.term,
                 document_id=args.document,
+                **({"occurrence": args.occurrence} if args.occurrence is not None else {}),
             )
             print_json_or(result, args.json, print_get_result)
         return 0

@@ -1107,6 +1107,62 @@ def _outline_headings(document, lines, outline):
     return tuple(sorted(found, key=lambda item: item.candidate.span.start_offset))
 
 
+def _automotive_headings(document, lines, detected):
+    """Reviewed body locations in the combined IEEE 1588 and 802.1AS collection."""
+    key = document.document_id
+    if key in {"ieee80211-2020", "ieee80211-2024", "ieee80211be-2024"}:
+        locations = {
+            "ieee80211-2020": {(2996, "20.6.2.3.3.3")},
+            "ieee80211-2024": {
+                (777, "9.3.3"), (3529, "20.5.3.2.4.2"), (3531, "20.5.3.2.4.5"),
+                (3537, "20.6.2.3.3.3"), (3915, "25.3.11"), (4217, "27.3.11.7.3"),
+                (4525, "28.5.9.5.6"), (4527, "28.5.9.5.7"),
+            },
+            "ieee80211be-2024": {(172, "9.3.3")},
+        }[key]
+        detected = tuple(
+            replace(item, body_heading=True)
+            if (item.candidate.span.pdf_page_start, item.candidate.label) in locations else item
+            for item in detected
+            # The first occurrence is a diagram annotation, not the Data field heading.
+            if not (key == "ieee80211be-2024" and item.candidate.label == "36.3.13"
+                    and item.candidate.span.pdf_page_start == 684)
+        )
+    captions = {
+        "ieee80211be-2024": (246, 286, r"Figure (9-1074[ab][a-z])—(.+)"),
+        "ieee8021as-2020": (172, 172, r"Table (11-2) — (.+)"),
+        "ieee8021q-2018": (193, 193, r"Table (8-3)—(TPMR component Reserved addresses)"),
+        "ieee80211bd-2022": (87, 124, r"Table (32-6|32-8|32-20)—(.+)"),
+        "ieee8021ae-2018": (33, 33, r"Figure (6-2)—(.+)"),
+        "ieee1588-2019": (24, 24, r"(3\.1\.81) (traceability): .+"),
+    }
+    if key not in captions:
+        return detected
+    first, last, pattern = captions[key]
+    extra = []
+    for i, line in enumerate(lines):
+        if first <= line.page.number <= last and (match := re.fullmatch(pattern, line.text.strip())):
+            # The MACsec page also contains an embedded duplicate above the drawing.
+            if key == "ieee8021ae-2018" and line.number != 24:
+                continue
+            kind = (NodeKind.FIGURE if pattern.startswith("Figure") else
+                    NodeKind.TABLE if pattern.startswith("Table") else NodeKind.CLAUSE)
+            title = match[2]
+            caption_end = None
+            if key == "ieee80211be-2024":
+                # The caption is below the figure. After its last centered
+                # line, the surrounding clause resumes in the body column.
+                end = line
+                if i + 1 < len(lines):
+                    following = lines[i + 1]
+                    if following.page == line.page and re.match(r" {12,}\S", following.text):
+                        title += " " + following.text.strip()
+                        end = following
+                caption_end = end.start_offset + len(end.text.rstrip())
+            extra.append(_layout_heading(document, line, kind, match[1], title, caption_end=caption_end))
+    return tuple(sorted((*detected, *extra), key=lambda h: h.candidate.span.start_offset))
+
+
 def analyze_structure(
     document: StandardDocument,
     pages: Iterable[tuple[int, str]],
@@ -1114,6 +1170,7 @@ def analyze_structure(
     contents_pages: Iterable[tuple[int, str]] | None = None,
     outline: Iterable[tuple[int, str]] | None = None,
     labelled_lines: dict[tuple[int, int], tuple[str, str]] | None = None,
+    automotive_ieee: bool = False,
     tiny_node_characters: int = 20,
     oversized_node_characters: int = 200_000,
 ) -> StructureAnalysis:
@@ -1158,6 +1215,14 @@ def analyze_structure(
             for index in range(len(lines))
             if (item := _candidate_from_line(document, lines, index)) is not None
         )
+    if document.document_id.startswith("etsi-ts-103836-4-1-v") and labelled_lines is not None:
+        tables = [
+            _layout_heading(document, line, NodeKind.TABLE, match[1], match[2])
+            for line in lines if (match := re.fullmatch(r" +Table (4|7|13): +(.+)", line.text))
+        ]
+        detected = tuple(sorted((*detected, *tables), key=lambda h: h.candidate.span.start_offset))
+    if automotive_ieee and document.extracted_pdf_pages is None:
+        detected = _automotive_headings(document, lines, detected)
     grouped: dict[tuple[NodeKind, str], list[int]] = defaultdict(list)
     for index, item in enumerate(detected):
         grouped[(item.candidate.kind, item.candidate.label)].append(index)
@@ -1345,6 +1410,12 @@ def analyze_structure(
             if boundary_index + 1 < len(body_boundary_indexes)
             else len(text)
         )
+        if document.document_id == "iso-iec-7498-1-1994" and candidate.label == "5.8.1.9":
+            # The next OCR paragraph is a boundary, not a reviewed heading.
+            requested_end = text.index("\n5.8.1.10 reassembling:", candidate.span.start_offset)
+        if document.document_id == "ieee8021q-2018" and candidate.label in {"3.184", "3.268"}:
+            following = {"3.184": "3.185 Protection Segment:", "3.268": "3.269 Traffic Engineering Database"}
+            requested_end = text.index(following[candidate.label], candidate.span.start_offset)
         if document.document_id == "itu-radio-regulations-2024-volume-2" and requested_end < len(text):
             # Each appendix starts on a new page beneath its own APxx folio.
             requested_end = text.rindex("\f", candidate.span.start_offset, requested_end)
@@ -1371,6 +1442,8 @@ def analyze_structure(
                 prose_run = run
             if candidate.kind == NodeKind.CLAUSE:
                 prose_owner = node_id
+        elif automotive_ieee and candidate.kind == NodeKind.CLAUSE:
+            prose_owner = node_id
         span = _section_span(
             document, text, page_records, candidate.span.start_offset, requested_end,
         )
@@ -1426,7 +1499,7 @@ def analyze_structure(
         for index in canonical_order
         if detected[index].candidate.kind == NodeKind.CLAUSE
     }
-    iso_container_labels = {_parent_label(label) for label in canonical_clause_by_label} if is_iso else set()
+    container_ids = set()
     preceding_clause_id: str | None = None
     preceding_run = None
     for index in canonical_order:
@@ -1452,6 +1525,7 @@ def analyze_structure(
                     and detected[parent[0]].candidate.span.start_offset < start
                 ):
                     parent_id = parent[1]
+                    container_ids.add(parent_id)
                 else:
                     diagnostics.append(
                         StructureDiagnostic(
@@ -1470,35 +1544,6 @@ def analyze_structure(
         elif not (is_iso and candidate.kind == NodeKind.BIBLIOGRAPHY):
             parent_id = preceding_clause_id
 
-        size = sum(span.end_offset - span.start_offset for span in section_spans)
-        # ISO figure locators contain captions, and a container clause can
-        # consist of a heading followed immediately by its first subclause.
-        short_iso_heading = is_iso and (
-            candidate.kind == NodeKind.FIGURE
-            or (candidate.kind == NodeKind.CLAUSE and candidate.label in iso_container_labels)
-        )
-        if size < tiny_node_characters and candidate.kind != NodeKind.EQUATION and not short_iso_heading:
-            diagnostics.append(
-                StructureDiagnostic(
-                    code="tiny-node",
-                    severity=DiagnosticSeverity.WARNING,
-                    message=f"{node_ids[index]} contains only {size} extracted characters",
-                    document_id=document.document_id,
-                    node_id=node_ids[index],
-                    span=section_spans[0],
-                )
-            )
-        if size > oversized_node_characters:
-            diagnostics.append(
-                StructureDiagnostic(
-                    code="oversized-node",
-                    severity=DiagnosticSeverity.WARNING,
-                    message=f"{node_ids[index]} contains {size} extracted characters",
-                    document_id=document.document_id,
-                    node_id=node_ids[index],
-                    span=section_spans[0],
-                )
-            )
         provisional[index] = {
             "candidate": candidate,
             "spans": section_spans,
@@ -1510,6 +1555,32 @@ def analyze_structure(
         parent_id = provisional[index]["parent_id"]
         if parent_id is not None:
             children[parent_id].append(node_ids[index])
+
+    # Container headings can end immediately before their first subclause.
+    # A figure locator may contain just its printed label.
+    for index in canonical_order:
+        candidate = provisional[index]["candidate"]
+        spans = provisional[index]["spans"]
+        size = sum(span.end_offset - span.start_offset for span in spans)
+        caption = candidate.kind == NodeKind.FIGURE and (is_iso or detected[index].caption_end is not None)
+        if size < tiny_node_characters:
+            if candidate.kind == NodeKind.EQUATION or caption or node_ids[index] in container_ids:
+                continue
+            code, description = "tiny-node", f"only {size}"
+        elif size > oversized_node_characters:
+            code, description = "oversized-node", str(size)
+        else:
+            continue
+        diagnostics.append(
+            StructureDiagnostic(
+                code=code,
+                severity=DiagnosticSeverity.WARNING,
+                message=f"{node_ids[index]} contains {description} extracted characters",
+                document_id=document.document_id,
+                node_id=node_ids[index],
+                span=spans[0],
+            )
+        )
 
     nodes = tuple(
         StandardNode(

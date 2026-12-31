@@ -179,12 +179,27 @@ ASN_PROFILES = {
 ASN_IDS = {profile.document_id for profile in ASN_PROFILES.values()}
 ARCHIVE_PROFILES = {
     name: DocumentProfile(key, title, revision,
-        DocumentKind.SUPPORTING_DOCUMENT if key.startswith(("linux-", "wireshark-", "nxp-", "linktype-", "itu-r-"))
+        DocumentKind.SUPPORTING_DOCUMENT if key.startswith((
+            "linux-", "wireshark-", "nxp-", "linktype-", "itu-r-", "posix-", "etsi-tr-", "nist-",
+        ))
         else DocumentKind.BASE_STANDARD)
     for name, (key, title, revision, _) in editions.EDITIONS.items()
 }
+ARCHIVE_PROFILES["80211bd-2022.pdf"] = replace(
+    ARCHIVE_PROFILES["80211bd-2022.pdf"], kind=DocumentKind.AMENDMENT, amends=("ieee80211-2020",),
+)
+ARCHIVE_PROFILES["8021ASdm-2024.pdf"] = replace(
+    ARCHIVE_PROFILES["8021ASdm-2024.pdf"], kind=DocumentKind.AMENDMENT, amends=("ieee8021as-2020",),
+)
+ARCHIVE_PROFILES["8021ASdr-2024.pdf"] = replace(
+    ARCHIVE_PROFILES["8021ASdr-2024.pdf"], kind=DocumentKind.AMENDMENT, amends=("ieee8021as-2020",),
+)
+ARCHIVE_PROFILES["8023cg-2019.pdf"] = replace(
+    ARCHIVE_PROFILES["8023cg-2019.pdf"], kind=DocumentKind.AMENDMENT, amends=("ieee8023-2018",),
+)
 ARCHIVE_IDS = {profile.document_id for profile in ARCHIVE_PROFILES.values()}
 STRUCTURE_ONLY = OUTLINE_SOURCES.keys() | RFC_TEXT.keys() | ASN_IDS | ARCHIVE_IDS
+ETSI_REFERENCE_TARGETS = ("etsi-en-302571-v", "etsi-tr-103300-1-v", "etsi-ts-103300-2-v")
 
 DOCUMENT_PROFILES = {
     **ARCHIVE_PROFILES,
@@ -755,6 +770,10 @@ def extract_pdf_pages(
                 if document_id == RR_VOLUME_2 and number == 1:
                     # The Arabic library notice on the cover loses one noon in Poppler.
                     text = text.replace("إﻟﻜﺘﺮو�ي", "إﻟﻜﺘﺮوني")
+            elif document_id in {"ieee8023-2022", "ieee8023-2018", "ieee8021q-2014"}:
+                # Some diagrams map glyphs to control bytes that invalidate
+                # Poppler's bounding-box XML. Clause anchors use bookmarks.
+                text = clean_page_text(re.sub(r"[\x00-\x08\x0b\x0e-\x1f]", " ", text))
             elif is_etsi:
                 # The subset font in TS 138 211 maps italic i to BEL in both
                 # headings on pp. 113–114. Preserve the subscript in plain text.
@@ -887,16 +906,26 @@ def extraction_record(documents: Iterable[StandardDocument] = ()) -> corpus.Extr
         return corpus.ExtractionRecord("rfc-editor-text", "1", (), (("sqlite", sqlite3.sqlite_version),))
     has_itu = any(document_id.startswith("itu-r-") for document_id in document_ids)
     version = ITU_EXTRACTOR_VERSION if has_itu else EXTRACTOR_VERSION
+    if {"ieee1588-2019", "ieee8021as-2020"} <= document_ids:
+        version += "+automotive.1"
     if any(key.startswith("ieee") for key in document_ids):
         version += "+ieee-scope.1"
     if archive or any(d.document_id == RR_VOLUME_2 and d.extracted_pdf_pages is None for d in documents):
         version += "+archive.1"
     if any(re.match(r"ieee8021[a-z]", key) and key != "ieee8021dg-2025" for key in document_ids):
         version += "+802.1.1"
+    if any(key.startswith("etsi-ts-103836-4-1-v") for key in document_ids):
+        version += "+geonet.1"
+    if any(key.startswith(ETSI_REFERENCE_TARGETS) for key in document_ids):
+        version += "+its-targets.1"
+    if any(key.startswith("flexray-") for key in document_ids):
+        version += "+flexray.2"
     if "anep-87-a-v2" in document_ids:
         version += "+anep-87.4"
     if ISO_11898_1_2024_ID in document_ids:
         version += "+iso-11898-1.7"
+    if editions.ISO_7498 in document_ids:
+        version += "+iso7498-ocr.1"
     if document_ids.intersection(RFC_TEXT):
         version += "+rfc-text.1"
     if document_ids.intersection(ASN_IDS):
@@ -929,6 +958,8 @@ def expected_document(
         digest = editions.EDITIONS[path.name][3]
         if corpus.sha256_file(path) != digest:
             raise ValueError(f"{path.name}: SHA-256 does not match the registered edition")
+        if profile.document_id == editions.ISO_7498:
+            editions.iso_7498_pages(path)
         if path.suffix != ".pdf":
             if requested_pages is not None:
                 raise ValueError(f"{path.name}: text sources require the complete document")
@@ -1096,6 +1127,7 @@ def build(
         raise ValueError("--pages requires exactly one selected PDF")
     documents = tuple(expected_document(path, requested_pages) for path in paths)
     extractor = extraction_record(documents)
+    automotive_ieee = {"ieee1588-2019", "ieee8021as-2020"} <= {d.document_id for d in documents}
     if not force and _is_fresh(Path(output_dir), documents, extractor):
         return {
             "status": "fresh",
@@ -1111,6 +1143,9 @@ def build(
             if key in ARCHIVE_IDS or (key == RR_VOLUME_2 and document.extracted_pdf_pages is None):
                 if path.suffix == ".html":
                     pages, labels = editions.html_text(path)
+                elif key == editions.ISO_7498:
+                    pages = editions.iso_7498_pages(path, document.extracted_pdf_pages)
+                    labels = editions.heading_lines(key, pages)
                 else:
                     pages = (extract_pdf_pages(path, document.extracted_pdf_pages, document.pdf_page_count)
                              if path.suffix == ".pdf" else rfc_text_pages(path))
@@ -1118,7 +1153,8 @@ def build(
                         labels = editions.bookmark_lines(key, pages, publisher_outline(path, key))
                     else:
                         labels = editions.heading_lines(key, pages)
-                analysis = analyze_structure(document, pages, labelled_lines=labels)
+                analysis = analyze_structure(document, pages, labelled_lines=labels,
+                                             automotive_ieee=automotive_ieee)
                 if not analysis.text.strip() or "\ufffd" in analysis.text:
                     raise ValueError(f"{path.name}: missing or undecodable text")
                 analyses[key] = analysis
@@ -1164,7 +1200,8 @@ def build(
                 if len(analysis.nodes) != OUTLINE_SOURCES[document.document_id][2]:
                     raise ValueError(f"{path.name}: unexpected heading count ({len(analysis.nodes)})")
             elif contents_end is None:
-                analysis = analyze_structure(document, pages)
+                analysis = analyze_structure(document, pages,
+                                             automotive_ieee=automotive_ieee)
             else:
                 contents_start = 4 if document.document_id == ISO_11898_1_2024_ID else 3
                 contents_numbers = tuple(range(contents_start, contents_end + 1))
@@ -1176,9 +1213,12 @@ def build(
             analyses[document.document_id] = analysis
             pages_by_document[document.document_id] = pages
         # Skip prose cross-reference inference for outline and ASN.1 sources.
-        enriched, references_by_document = analyze_semantics({
-            key: value for key, value in analyses.items() if key not in STRUCTURE_ONLY
-        })
+        enriched, references_by_document = analyze_semantics(
+            {key: value for key, value in analyses.items() if key not in STRUCTURE_ONLY},
+            target_only=[value for key, value in analyses.items() if key in STRUCTURE_ONLY
+                         and (automotive_ieee or key.startswith(("etsi-ts-103836-4-1-v", *ETSI_REFERENCE_TARGETS)))],
+            automotive_ieee=automotive_ieee,
+        )
         analyses.update(enriched)
         for key in analyses.keys() & STRUCTURE_ONLY:
             references_by_document[key] = ()
@@ -1305,9 +1345,11 @@ def referenced_by(
     document_id: str | None = None,
     node_id: str | None = None,
     limit: int = 100,
+    occurrence: int | None = None,
 ) -> dict:
     return structural_index.referenced_by(
         Path(output_dir),
+        occurrence=occurrence,
         kind=kind,
         label=label,
         document_id=document_id,
@@ -1321,9 +1363,10 @@ def define(
     *,
     term: str,
     document_id: str | None = None,
+    occurrence: int | None = None,
 ) -> dict:
     return structural_index.define(
-        Path(output_dir), term, document_id=document_id
+        Path(output_dir), term, document_id=document_id, occurrence=occurrence
     )
 
 
