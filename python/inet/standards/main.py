@@ -88,6 +88,10 @@ def create_parser() -> argparse.ArgumentParser:
     )
     get_parser.add_argument("label", nargs="?", help="exact label after a node kind")
     get_parser.add_argument("--document")
+    get_parser.add_argument(
+        "--occurrence", type=int, metavar="N",
+        help="select the Nth reviewed heading in source order (starts at 1, requires --document)",
+    )
     get_parser.add_argument("--children", action="store_true")
     get_parser.add_argument("--ancestors", action="store_true")
     get_parser.add_argument("--context", type=int, default=0, metavar="CHARACTERS")
@@ -190,12 +194,20 @@ def print_search_results(rows: list[dict]) -> None:
 def print_get_result(item: dict) -> None:
     if item.get("type") == "source-span":
         print(f"{item['locator']}")
+    elif item.get("type") == "reviewed-heading":
+        print(f"{item['document_id']} {item['kind']} {item['label']}  "
+              f"reviewed heading {item['occurrence']} of {item['occurrence_count']}")
+        for span in item["source_spans"]:
+            print(f"  {span['disposition']} p{span['pdf_page_start']}  {span['locator']}")
     else:
         print(f"{item['node_id']}  {_pages(item)}  {item['title']}")
         for span in item["source_spans"]:
             print(f"  source: {span['locator']} pp{span['pdf_page_start']}-{span['pdf_page_end']}")
     print()
     print(item["text"].rstrip())
+    if item.get("type") == "reviewed-heading":
+        for context in item.get("context", []):
+            print(f"\n{context['locator']}\n  before: {context['before']}\n  after: {context['after']}")
 
 
 def print_lint_result(result: dict) -> None:
@@ -210,6 +222,9 @@ def print_lint_result(result: dict) -> None:
             f"{finding['severity']} {finding['document_id']}{location} "
             f"{finding['code']}: {finding['message']}"
         )
+        if review := finding.get("heading_review"):
+            selector = f" --occurrence {review['occurrence']}" if review["occurrence"] else ""
+            print(f"  reviewed: {review['disposition']}{selector}  {review['locator']}")
 
 
 def print_reference_result(result: dict) -> None:
@@ -236,6 +251,8 @@ def _get_arguments(args: argparse.Namespace) -> dict:
         "include_ancestors": args.ancestors,
         "context_characters": args.context,
     }
+    if args.occurrence is not None:
+        common["occurrence"] = args.occurrence
     if args.target in STRUCTURAL_KINDS:
         if args.label is None:
             raise ValueError(f"{args.target} lookup requires an exact label")
@@ -292,6 +309,8 @@ def check_clause(source: str, index: str, document_id: str, label: str) -> str:
             or (regulations and document["pdf_page_count"] != 811)):
         raise ValueError(f"{source}: expected current index and reviewed coverage for {document_id}")
     item = processor.get(output_dir=Path(index), document_id=document_id, kind="clause", label=label)
+    if item.get("type") == "reviewed-heading":
+        raise ValueError(f"{source}: {label} has a reviewed heading but no canonical clause")
     if item["node_id"] != canonical_node_id(document_id, NodeKind.CLAUSE, label):
         raise ValueError(f"{source}: wrong document or clause for {label}")
     return item["node_id"]

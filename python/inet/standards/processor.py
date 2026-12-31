@@ -1239,11 +1239,14 @@ def get(
     document_id: str | None = None,
     node_id: str | None = None,
     source_span: str | None = None,
+    occurrence: int | None = None,
     include_children: bool = False,
     include_ancestors: bool = False,
     context_characters: int = 0,
 ) -> dict:
     if source_span is not None:
+        if occurrence is not None:
+            raise ValueError("--occurrence cannot select a source span")
         return structural_index.get_source_span(
             Path(output_dir), source_span, context_characters=context_characters
         )
@@ -1253,6 +1256,7 @@ def get(
         label=label,
         document_id=document_id,
         node_id=node_id,
+        occurrence=occurrence,
         include_children=include_children,
         include_ancestors=include_ancestors,
         context_characters=context_characters,

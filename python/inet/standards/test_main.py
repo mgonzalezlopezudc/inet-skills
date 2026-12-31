@@ -101,6 +101,20 @@ class StandardsMainTest(unittest.TestCase):
             get.assert_not_called()
             with self.assertRaises(ValueError):
                 main.check_clause("rfc791.txt", "ip", "rfc791", "3.2")
+            get.return_value = {"type": "reviewed-heading"}
+            with self.assertRaisesRegex(ValueError, "no canonical clause"):
+                main.check_clause("rfc791.txt", "ip", "rfc791", "3.2")
+
+    def test_get_passes_heading_selector_and_prints_locator(self):
+        span = dict(locator="example@10:20", disposition="heading", pdf_page_start=7)
+        item = dict(type="reviewed-heading", document_id="example", kind="table", label="2",
+                    occurrence=2, occurrence_count=3, source_spans=[span], text="Table 2")
+        output = io.StringIO()
+        with mock.patch.object(main.processor, "get", return_value=item) as get, redirect_stdout(output):
+            self.assertEqual(main.main(["get", "table", "2", "--document", "example", "--occurrence", "2"]), 0)
+        self.assertEqual(get.call_args.kwargs["occurrence"], 2)
+        self.assertIn("reviewed heading 2 of 3", output.getvalue())
+        self.assertIn("example@10:20", output.getvalue())
 
     def test_get_exact_clause_dispatches_document_and_options(self):
         item = {

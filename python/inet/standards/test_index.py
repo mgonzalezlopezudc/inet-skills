@@ -1,6 +1,10 @@
+import os
 import tempfile
 import unittest
+from collections import Counter
+from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 try:
     from . import corpus, index, model, semantics, structure
@@ -90,6 +94,70 @@ class StandardsIndexTest(unittest.TestCase):
 
     def tearDown(self):
         self.temporary_directory.cleanup()
+
+    def test_reviewed_same_page_headings_need_an_explicit_choice(self):
+        doc = self.base.document_id
+        text = ("1. Overview\nMain text.\n1.1 First heading\nFirst text.\n"
+                "1.1 Second heading\nSecond text.\n2. Conclusion\n")
+        self.analyses[doc] = structure.analyze_structure(self.base, [(1, text)])
+        self.layout.text(doc).write_text(text, encoding="utf-8")
+        index.build_index(self.layout, self.manifest, self.analyses, {key: () for key in self.analyses})
+        target = dict(document_id=doc, kind="clause", label="1.1")
+        with self.assertRaises(index.UnknownNode):
+            index.get_node(self.root, **target, occurrence=1)
+        digest = "f14c91dadfa580241aa3f3d30b5c927777b52b3f391cbb831425af34c9f12c2b"
+        with mock.patch.dict(index.editions.HEADING_REVIEWS, {doc: digest}):
+            for number in (None, 0, 3):
+                with self.assertRaisesRegex(index.StandardsIndexError, "--occurrence 1.*--occurrence 2"):
+                    index.get_node(self.root, **target, occurrence=number)
+            item = index.get_node(self.root, **target, occurrence=2, context_characters=8)
+            self.assertEqual(item["type"], "reviewed-heading")
+            self.assertNotIn("node_id", item)
+            self.assertEqual(item["text"], "1.1 Second heading")
+            self.assertEqual(item["context"][0]["locator"], f"{doc}@53:71")
+            report = index.lint(self.root, document_id=doc, minimum_severity="error")
+            self.assertEqual(report["counts"]["error"]["unresolved-heading-ambiguity"], 2)
+            self.assertEqual([r["heading_review"]["occurrence"] for r in report["findings"]], [1, 2])
+            with self.assertRaisesRegex(index.StandardsIndexError, "hierarchy"):
+                index.get_node(self.root, **target, occurrence=2, include_children=True)
+            with self.assertRaises(index.UnknownNode):
+                index.get_node(self.root, node_id=f"{doc}:clause:1.1")
+            with closing(index.sqlite3.connect(self.layout.index)) as db:
+                for column, value in (("source_sha256", "d" * 64), ("extracted_pdf_pages_json", "[1]")):
+                    db.execute(f"UPDATE documents SET {column} = ? WHERE document_id = ?", (value, doc))
+                    db.row_factory = index.sqlite3.Row
+                    self.assertEqual(index.reviewed_headings(db, doc), [])
+                    db.rollback()
+                db.execute("UPDATE occurrences SET start_offset = 0 WHERE label = '1.1'")
+                self.assertEqual(index.reviewed_headings(db, doc), [])
+
+    def test_occurrence_never_selects_an_ordinary_node(self):
+        with self.assertRaisesRegex(ValueError, "--document"):
+            index.get_node(self.root, kind="clause", label="10.1", occurrence=1)
+        with self.assertRaisesRegex(ValueError, "only to reviewed headings"):
+            index.get_node(self.root, document_id=self.base.document_id,
+                           kind="clause", label="10.1", occurrence=1)
+
+    @unittest.skipUnless(os.environ.get("INET_STANDARDS_CORPUS"), "requires generated IEEE corpus")
+    def test_reviewed_ieee_heading_locations(self):
+        _, connection = index._connect(Path(os.environ["INET_STANDARDS_CORPUS"]))
+        with closing(connection):
+            rows = {doc: index.reviewed_headings(connection, doc) for doc in index.editions.HEADING_REVIEWS}
+        self.assertEqual(Counter(r["disposition"] for group in rows.values() for r in group),
+                         {"heading": 98, "continuation": 7, "prose": 2, "diagram": 1})
+        for doc, label, expected in (
+            ("ieee80211be-2024", "36.3.13", [(684, None), (814, 1)]),
+            ("ieee80211be-2024", "4", [(66, 1), (519, None)]),
+            ("ieee80211be-2024", "AH-1", [(986, 1), (1000, 2)]),
+            ("ieee80211-2024", "8.3.5.17.3", [(655, 1), (655, 2)]),
+            ("ieee80211-2024", "B.4.14", [(4927, 1), (4928, 1)]),
+            ("ieee80211-2020", "E.2", [(4126, 1), (4126, None)]),
+            ("ieee80211-2020", "24-1", [(3321, 1), (3322, 1), (3330, 2), (3331, 2), (3344, 3), (3345, 4)]),
+            ("ieee8021q-2022", "17-31", [(672, 1), (673, 1), (682, 2)]),
+        ):
+            with self.subTest(doc=doc, label=label):
+                self.assertEqual([(r["pdf_page_start"], r.get("occurrence"))
+                                  for r in rows[doc] if r["label"] == label], expected)
 
     def test_exact_lookup_requires_document_for_cross_document_label(self):
         with self.assertRaisesRegex(index.StandardsIndexError, "specify --document"):

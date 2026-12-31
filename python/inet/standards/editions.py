@@ -3,8 +3,44 @@
 Values are document ID, title, edition and SHA-256 of the original bytes.
 """
 
+import hashlib
+import json
 import re
 from html.parser import HTMLParser
+
+
+# A review applies to the exact PDF and its complete ordered set of ambiguous
+# headings. Changing even one heading or offset requires a fresh review.
+HEADING_REVIEWS = {
+    "ieee80211-2020": "8977444f5574cd7a264b43d64b7ad481b59e12420010fc5e0fde11100d7666c7",
+    "ieee80211-2024": "9fa1ec3d6ef060b14d14f995e9a482ef94fd4ddefaf7b9c5426594bcf6729903",
+    "ieee80211be-2024": "b6e9aeeae6113118c42a3b4b277b363112c5d7040a39ec3373ab2d25ba552da6",
+    "ieee8021q-2022": "3fc3789abe7368642dd89852acb135529f0f3a45156f258696f527140bc02d09",
+}
+
+
+def heading_review(document_id, source_sha256, rows):
+    """Classify a verified set of ambiguous candidates in source order."""
+    snapshot = json.dumps([source_sha256, [tuple(row) for row in rows]]).encode()
+    if hashlib.sha256(snapshot).hexdigest() != HEADING_REVIEWS.get(document_id):
+        return []
+
+    def disposition(row):
+        key = document_id, row["label"], row["pdf_page_start"]
+        if key == ("ieee80211-2020", "E.2", 4126) and row["start_offset"] == 15642138:
+            return "prose"  # The sentence immediately following the heading.
+        if key == ("ieee80211be-2024", "4", 519):
+            return "prose"  # Wrapped end of "State 4."
+        if key == ("ieee80211be-2024", "36.3.13", 684):
+            return "diagram"
+        # The HCCA checklist continues with QP6, repeating the heading.
+        if key == ("ieee80211-2024", "B.4.14", 4928):
+            return "continuation"
+        if row["kind"] == "table" and row["title"].endswith("(continued)"):
+            return "continuation"
+        return "heading"
+
+    return [dict(row, disposition=disposition(row)) for row in rows]
 
 
 class PublisherHTML(HTMLParser):

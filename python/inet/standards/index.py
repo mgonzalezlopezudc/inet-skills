@@ -9,10 +9,11 @@ import sqlite3
 from pathlib import Path
 
 try:
-    from . import corpus
+    from . import corpus, editions
     from .model import CrossReference, NodeKind, StandardNode, parse_node_id, reference_display_text
 except ImportError:
     import corpus
+    import editions
     from model import CrossReference, NodeKind, StandardNode, parse_node_id, reference_display_text
 
 
@@ -25,6 +26,10 @@ SEVERITY_ORDER = {"info": 0, "warning": 1, "error": 2}
 
 class StandardsIndexError(RuntimeError):
     """Raised when a structural index cannot satisfy a query."""
+
+
+class UnknownNode(StandardsIndexError):
+    """No canonical node matched the requested identifier."""
 
 
 def ensure_fts5_available() -> None:
@@ -483,13 +488,68 @@ def _select_node_row(
     if not rows:
         target = node_id or f"{kind} {label}"
         suffix = f" in {document_id}" if document_id else ""
-        raise StandardsIndexError(f"unknown standards node: {target}{suffix}")
+        raise UnknownNode(f"unknown standards node: {target}{suffix}")
     if len(rows) > 1:
         documents = ", ".join(sorted(row["document_id"] for row in rows))
         raise StandardsIndexError(
             f"standards node is ambiguous across {documents}; specify --document"
         )
     return rows[0]
+
+
+def reviewed_headings(connection, document_id):
+    """Number distinct printed headings, keeping continuations with their start."""
+    if document_id not in editions.HEADING_REVIEWS:
+        return []
+    document = connection.execute(
+        "SELECT source_sha256 FROM documents WHERE document_id = ? AND extracted_pdf_pages_json IS NULL",
+        (document_id,),
+    ).fetchone()
+    if document is None:
+        return []
+    candidates = connection.execute(
+        """SELECT kind, label, title, pdf_page_start, pdf_page_end, start_offset, end_offset, text_sha256
+           FROM occurrences WHERE document_id = ? AND classification = 'ambiguous'
+           ORDER BY start_offset""", (document_id,)
+    ).fetchall()
+    rows = editions.heading_review(document_id, document["source_sha256"], candidates)
+    counts = {}
+    for row in rows:
+        key = row["kind"], row["label"]
+        if row["disposition"] == "heading":
+            counts[key] = counts.get(key, 0) + 1
+        if row["disposition"] in ("heading", "continuation"):
+            row["occurrence"] = counts[key]
+        row["locator"] = f"{document_id}@{row['start_offset']}:{row['end_offset']}"
+    return rows
+
+
+def _get_heading(layout, rows, document_id, kind, label, occurrence, context_characters):
+    starts = [row for row in rows if row["disposition"] == "heading"]
+    if occurrence is None and len(starts) == 1:
+        occurrence = 1
+    if occurrence is None or not 1 <= occurrence <= len(starts):
+        choices = ", ".join(
+            f"--occurrence {row['occurrence']} (p{row['pdf_page_start']} at {row['start_offset']}, {row['title']})"
+            for row in starts
+        )
+        raise StandardsIndexError(f"{document_id} {kind} {label}: choose {choices}")
+    selected = [row for row in rows if row.get("occurrence") == occurrence]
+    spans = [
+        {key: row[key] for key in ("locator", "pdf_page_start", "pdf_page_end",
+                                   "start_offset", "end_offset", "text_sha256", "disposition")}
+        for row in selected
+    ]
+    result = {
+        "type": "reviewed-heading", "document_id": document_id, "kind": kind, "label": label,
+        "title": selected[0]["title"], "occurrence": occurrence, "occurrence_count": len(starts),
+        "page_start": spans[0]["pdf_page_start"], "page_end": spans[-1]["pdf_page_end"],
+        "source_spans": spans,
+    }
+    result["text"], context = _read_spans(layout, result, context_characters)
+    if context:
+        result["context"] = context
+    return result
 
 
 def get_node(
@@ -499,21 +559,33 @@ def get_node(
     label: str | None = None,
     document_id: str | None = None,
     node_id: str | None = None,
+    occurrence: int | None = None,
     include_children: bool = False,
     include_ancestors: bool = False,
     context_characters: int = 0,
 ) -> dict:
     if context_characters < 0:
         raise ValueError("context_characters must be non-negative")
+    if occurrence is not None and (not document_id or node_id is not None or not kind or not label):
+        raise ValueError("--occurrence requires a kind, label and --document")
     layout, connection = _connect(root)
     try:
-        row = _select_node_row(
-            connection,
-            kind=kind,
-            label=label,
-            document_id=document_id,
-            node_id=node_id,
-        )
+        try:
+            row = _select_node_row(
+                connection, kind=kind, label=label, document_id=document_id, node_id=node_id
+            )
+        except UnknownNode:
+            if node_id is not None or not document_id:
+                raise
+            rows = [r for r in reviewed_headings(connection, document_id)
+                    if r["kind"] == kind and r["label"] == label]
+            if not rows:
+                raise
+            if include_children or include_ancestors:
+                raise StandardsIndexError("reviewed headings have no canonical hierarchy")
+            return _get_heading(layout, rows, document_id, kind, label, occurrence, context_characters)
+        if occurrence is not None:
+            raise ValueError("--occurrence applies only to reviewed headings")
         summary = _node_summary(connection, row)
         summary["text"], context = _read_spans(
             layout, summary, context_characters=context_characters
@@ -895,6 +967,19 @@ def lint(
         )
         finding_parameters.append(limit)
         findings = [dict(row) for row in connection.execute(finding_sql, finding_parameters)]
+        # Preserve the extraction diagnostics, including severity and counts.
+        ambiguous = [f for f in findings if f["code"] == "unresolved-heading-ambiguity"]
+        reviews = {
+            (doc, row["start_offset"], row["end_offset"]): row
+            for doc in {f["document_id"] for f in ambiguous}
+            for row in reviewed_headings(connection, doc)
+        }
+        for finding in ambiguous:
+            row = reviews.get((finding["document_id"], finding["start_offset"], finding["end_offset"]))
+            if row:
+                finding["heading_review"] = {
+                    key: row.get(key) for key in ("kind", "label", "locator", "disposition", "occurrence")
+                }
         total = sum(sum(code_counts.values()) for code_counts in counts.values())
         return {
             "counts": counts,
